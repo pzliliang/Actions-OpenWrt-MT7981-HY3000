@@ -30,7 +30,16 @@ mkdir -p package/luci-app-diskman package/parted
 cp -rf /tmp/diskman-src/applications/luci-app-diskman/. package/luci-app-diskman/
 cp /tmp/diskman-src/Parted.Makefile package/parted/Makefile
 rm -rf package/luci-app-diskman/.git
-echo "luci-app-diskman: $(grep -m1 '^PKG_VERSION:=' package/luci-app-diskman/Makefile || echo unknown)"
+# OpenWrt 25.12 使用 apk 打包，版本号不得带 'v' 前缀或字母型 PKG_RELEASE（v0.2.11-rbeta 会报
+# "package version is invalid"）；规范化为 0.2.11-r1，同时保留 git tag v0.2.11 作为源码版本。
+sed -i \
+  -e 's/^PKG_VERSION:=v0\.2\.11$/PKG_VERSION:=0.2.11/' \
+  -e 's/^PKG_RELEASE:=beta$/PKG_RELEASE:=1/' \
+  -e 's|^PKG_SOURCE_VERSION:=\$(PKG_VERSION)$|PKG_SOURCE_VERSION:=v0.2.11|' \
+  package/luci-app-diskman/Makefile
+grep -q '^PKG_VERSION:=0.2.11$' package/luci-app-diskman/Makefile \
+  || { echo "ERROR: luci-app-diskman 版本号规范化失败" >&2; exit 1; }
+echo "luci-app-diskman: $(grep -m1 '^PKG_VERSION:=' package/luci-app-diskman/Makefile) $(grep -m1 '^PKG_RELEASE:=' package/luci-app-diskman/Makefile) $(grep -m1 '^PKG_SOURCE_VERSION:=' package/luci-app-diskman/Makefile)"
 
 # 1d. route-tool 是单包仓库（Makefile 在根目录），scripts/feeds 索引器无法解析根 Makefile，
 #     因此直接检出 tag v0.3.33-1 并拷入 package/，由 make defconfig 正常识别。
