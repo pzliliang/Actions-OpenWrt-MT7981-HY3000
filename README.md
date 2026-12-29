@@ -514,6 +514,27 @@ cat /tmp/sysinfo/board_name     # cmcc,rax3000m / qihoo,360t7 / qihoo,360t7-ubi
 
 ---
 
+## Philips HY3000 适配说明（本次新增）
+
+**硬件**：MT7981BA + 1 GB DDR4 + 128 GB eMMC + MT7976CN（MT7531AE 交换芯片），`mediatek/filogic` 平台。
+
+OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` 第 9 条在构建时自动注入：
+
+| 文件 | 作用 |
+| --- | --- |
+| `dts/mt7981b-philips-hy3000.dts` | 基于主线 `mt7981b.dtsi` 的设备树：eMMC `factory` 分区 nvmem（无线校准数据 + MAC）、MT7531 端口（port0=WAN，port1~3=LAN1~3）、GPIO LED/按键、`&wifi` 启用 |
+| `dts/philips-hy3000-body.mk` | `filogic.mk` 中的 `Device/philips_hy3000` 定义，产物为 `sysupgrade-tar` 格式（`.bin`） |
+| `02_network` 补丁 | LAN/WAN 接口划分 + 从 eMMC `factory` 分区 `0x74` 读取 MAC |
+| `platform.sh` 补丁 | 走 `emmc_do_upgrade`（`CI_KERNPART=kernel`、`CI_ROOTPART=rootfs`、`CI_DATAPART=rootfs_data`），并保留配置 |
+
+**产物**：`*philips_hy3000*squashfs-sysupgrade.bin`（eMMC 用，不是 `.itb`）。
+
+**刷机前提**：本固件只替换系统（kernel/rootfs 分区），**不含 BL2 / U-Boot / GPT**。机器上需要已刷好适配 HY3000 的 U-Boot 与 GPT 分区表（社区常用 `mt7981_philips_hy3000-fip.bin` + `Philips hy3000-PMBR-gpt.bin`）。在 U-Boot WebUI 刷入该 `.bin`，或已在 OpenWrt 下时用 `sysupgrade -n` 升级。默认 LAN 地址为 `192.168.6.1`。
+
+**已知边界**：无线使用主线开源 `mt76` 驱动（非 MTK 闭源 `mt_wifi`），功率/信号表现与 hanwckf 闭源驱动固件不同；本适配尚未经实机验证，首次刷机前请备份 `factory` 分区，并准备 USB-TTL 救砖手段。CPU 超频 BL2 仅面向原仓库三款设备，不提供 HY3000 专用 `preloader.bin`。
+
+---
+
 ## 参考来源
 
 - OpenWrt 官方源码：<https://github.com/openwrt/openwrt>

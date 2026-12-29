@@ -145,4 +145,93 @@ if grep -q '^CONFIG_PACKAGE_xray-core=y' .config; then
 fi
 echo "passwall2: 选包校验通过（luci-app-passwall2 + sing-box）"
 
+# 9. Philips HY3000（eMMC / MT7981B + MT7976CN）设备适配
+#    上游 OpenWrt v25.12.7 主线尚未收录 philips,hy3000，这里补齐：
+#    - DTS：基于主线 mt7981b.dtsi，沿用社区已验证的 HY3000 引脚及 eMMC factory 分区布局
+#    - filogic.mk：eMMC sysupgrade-tar 设备定义（兼容 HY3000 常见 bl-mt798x U-Boot + GPT）
+#    - 02_network：WAN=port0，LAN=port1/2/3；MAC 取自 eMMC factory 分区 0x74
+#    - platform.sh：走 emmc_do_upgrade，升级 kernel/rootfs 分区并保留配置
+HY_DTS="$DTS_DIR/mt7981b-philips-hy3000.dts"
+cp "$BASE/dts/mt7981b-philips-hy3000.dts" "$HY_DTS"
+grep -q 'compatible = "philips,hy3000"' "$HY_DTS" || { echo "ERROR: HY3000 DTS 落盘失败" >&2; exit 1; }
+
+if ! grep -q '^define Device/philips_hy3000$' "$MK"; then
+  cat "$BASE/dts/philips-hy3000-body.mk" >> "$MK"
+fi
+grep -q '^TARGET_DEVICES += philips_hy3000$' "$MK" \
+  || { echo "ERROR: filogic.mk 未写入 HY3000 设备定义" >&2; exit 1; }
+
+NET=target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+[ -f "$NET" ] || { echo "ERROR: 找不到 $NET，HY3000 网络适配未应用" >&2; exit 1; }
+if ! grep -q 'philips,hy3000)' "$NET"; then
+  awk '
+    /^mediatek_setup_interfaces\(\)/ { in_if = 1 }
+    in_if && !if_done && /^[[:blank:]]*case \$board in/ {
+      print
+      print "\tphilips,hy3000)"
+      print "\t\tucidef_set_interfaces_lan_wan \"lan1 lan2 lan3\" wan"
+      print "\t\t;;"
+      if_done = 1
+      next
+    }
+    /^mediatek_setup_macs\(\)/ { in_mac = 1 }
+    in_mac && !mac_done && /^[[:blank:]]*case \$board in/ {
+      print
+      print "\tphilips,hy3000)"
+      print "\t\tlabel_mac=$(mmc_get_mac_binary factory 0x74)"
+      print "\t\tlan_mac=$label_mac"
+      print "\t\twan_mac=$(macaddr_add \"$lan_mac\" 1)"
+      print "\t\t;;"
+      mac_done = 1
+      next
+    }
+    { print }
+    END {
+      if (!if_done || !mac_done) {
+        print "ERROR: 02_network 结构不符，HY3000 注入失败" > "/dev/stderr"
+        exit 4
+      }
+    }
+  ' "$NET" > "$NET.new" && mv "$NET.new" "$NET" || exit 1
+fi
+grep -q 'philips,hy3000)' "$NET" || { echo "ERROR: 02_network 缺少 HY3000 分支" >&2; exit 1; }
+bash -n "$NET" || { echo "ERROR: 02_network 语法检查失败" >&2; exit 1; }
+
+UPG=target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
+if ! grep -q 'philips,hy3000)' "$UPG"; then
+  awk '
+    /^platform_do_upgrade\(\) \{/ { in_upg = 1 }
+    in_upg && !upg_done && /^[[:blank:]]*case "\$board" in/ {
+      print
+      print "\tphilips,hy3000)"
+      print "\t\tCI_KERNPART=\"kernel\""
+      print "\t\tCI_ROOTPART=\"rootfs\""
+      print "\t\tCI_DATAPART=\"rootfs_data\""
+      print "\t\temmc_do_upgrade \"$1\""
+      print "\t\t;;"
+      upg_done = 1
+      next
+    }
+    /^platform_copy_config\(\) \{/ { in_copy = 1 }
+    in_copy && !copy_done && /^[[:blank:]]*case "\$\(board_name\)" in/ {
+      print
+      print "\tphilips,hy3000)"
+      print "\t\temmc_copy_config"
+      print "\t\t;;"
+      copy_done = 1
+      next
+    }
+    { print }
+    END {
+      if (!upg_done || !copy_done) {
+        print "ERROR: platform.sh 结构不符，HY3000 注入失败" > "/dev/stderr"
+        exit 4
+      }
+    }
+  ' "$UPG" > "$UPG.new" && mv "$UPG.new" "$UPG" || exit 1
+fi
+grep -q 'emmc_do_upgrade "\$1"' "$UPG" || { echo "ERROR: platform.sh 缺少 HY3000 emmc_do_upgrade" >&2; exit 1; }
+bash -n "$UPG" || { echo "ERROR: platform.sh 语法检查失败" >&2; exit 1; }
+echo "HY3000 设备定义、网络与 eMMC 升级路径已注入"
+
 echo "diy-part2 done."

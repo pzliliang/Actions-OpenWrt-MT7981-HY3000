@@ -1,5 +1,5 @@
 #
-# Build OpenWrt (official source, v25.12.6) for CMCC RAX3000M / Qihoo 360T7 / Cetron CT3003 (U-Boot layout)
+# Build OpenWrt (official source, v25.12.7) for CMCC RAX3000M / Qihoo 360T7 / Cetron CT3003 / Philips HY3000
 # Target: mediatek/filogic (MT7981B)
 # Features: IPv4-only / Vantage theme / PassWall2 / SQM / DDNS / WOL / nlbwmon / UPnP / WireGuard
 #
@@ -77,7 +77,7 @@ jobs:
         make defconfig
         # 若某设备的 DEVICE_ 符号被 make defconfig 静默丢弃，直接补写回 .config 再解析一次
         # （旧版教程里的 ./scripts/config -e 在 v25.12.2 不可用：scripts/config 已是目录，会报 exit 126）
-        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
+        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003 philips_hy3000; do
           grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_${dev}=y" .config \
             || { echo "补写设备符号：${dev}"; echo "CONFIG_TARGET_mediatek_filogic_DEVICE_${dev}=y" >> .config; }
         done
@@ -85,7 +85,7 @@ jobs:
         echo "==== defconfig 后实际选中的设备项 ===="
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config || true
         echo "==== 关键配置检查 ===="
-        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
+        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003 philips_hy3000; do
           grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_${dev}=y" .config \
             || { echo "❌ 未选中设备 ${dev}"; exit 1; }
         done
@@ -143,6 +143,9 @@ jobs:
         echo "==== 关键产物检查：CT3003 必须是 ubootmod 的 itb ===="
         ls -l bin/targets/mediatek/filogic/*cetron_ct3003*squashfs-sysupgrade.itb \
           || { echo "::error::CT3003 没有生成 .itb 产物（仍是 stock 的 .bin），请检查 filogic.mk 替换是否生效"; exit 1; }
+        echo "==== 关键产物检查：HY3000 必须生成 eMMC sysupgrade.bin ===="
+        ls -l bin/targets/mediatek/filogic/*philips_hy3000*squashfs-sysupgrade.bin \
+          || { echo "::error::HY3000 没有生成 sysupgrade.bin，请检查 DTS 与 filogic.mk 设备定义"; exit 1; }
         devices=$(grep -oE '^CONFIG_TARGET_DEVICE_[^=]+=y' .config | sed -E 's/.*DEVICE_//; s/=y$//' | sort -u | paste -sd_ -)
         if [ -z "$devices" ]; then
           devices=$(ls bin/targets/mediatek/filogic/*squashfs-sysupgrade* 2>/dev/null \
@@ -233,9 +236,10 @@ jobs:
       run: |
         echo "release_tag=$(date +"%Y.%m.%d-%H%M")-r${{ github.run_number }}" >> $GITHUB_OUTPUT
         {
-          echo "OpenWrt v25.12.6 · MT7981（RAX3000M / 360T7 / CT3003）"
+          echo "OpenWrt v25.12.7 · MT7981（RAX3000M / 360T7 / CT3003 / Philips HY3000）"
           echo
-          echo "固件：下载对应机型的 *squashfs-sysupgrade.itb。"
+          echo "固件：RAX3000M / 360T7 / CT3003 下载 *squashfs-sysupgrade.itb；"
+          echo "      Philips HY3000 下载 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar）。"
           if [ "${CPU_OC_MHZ:-0}" = "0" ]; then
             echo "BL2：*preloader*.bin 为原厂 1.3 GHz 引导块（BL2），不是 sysupgrade 文件。"
           else
