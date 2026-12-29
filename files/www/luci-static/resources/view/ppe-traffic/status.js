@@ -66,9 +66,11 @@ return view.extend({
 		var box = E('div', { 'class': 'cbi-section' });
 		var info = E('div', { 'class': 'alert-message' }, [
 			E('strong', _('硬件加速流量统计')), ': ',
-			_('数据直接来自 MTK PPE 硬件流表 MIB 计数，与硬件流量分载（HW Offload / Full Cone NAT）完全兼容，不绕过硬件加速。'),
+			_('数据来自 MTK PPE 硬件流表（/sys/kernel/debug/ppe0/entries），与硬件流量分载（HW Offload / Full Cone NAT）完全兼容，不绕过硬件加速。'),
 			E('br'),
-			_('统计口径：每条硬件卸载流的双向字节数；应用分类基于目的端口启发式规则（可编辑 /usr/share/ppe-traffic/apps.map）。')
+			_('注意：OpenWrt 25.12 主线 6.12 mtk_ppe 未导出逐流 MIB 字节计数，entries 中 packets/bytes 恒为 0；因此当前仅展示活跃硬件流条目数，速率与流量统计需等待内核 accounting 补丁或软件计数方案。'),
+			E('br'),
+			_('应用分类基于目的端口启发式规则（可编辑 /usr/share/ppe-traffic/apps.map）；总流量可参考「状态 → 实时流量」或 nlbwmon。')
 		]);
 		box.appendChild(info);
 
@@ -119,6 +121,7 @@ return view.extend({
 	},
 
 	_render: function(d) {
+		var self = this;
 		if (!d || !d.ok) {
 			this._kpi.rate.textContent = _('等待采集器启动…');
 			return;
@@ -160,7 +163,7 @@ return view.extend({
 		});
 		if (rows.length === 1) rows.push(E('tr', { 'class': 'tr' }, E('td', { 'class': 'td', 'colspan': 6 }, _('暂无硬件加速流量，等待客户端产生流量…'))));
 		this._clients.innerHTML = '';
-		rows.forEach(function(r) { self._clients.appendChild(r); }.bind(this));
+		rows.forEach(function(r) { self._clients.appendChild(r); });
 
 		var arows = [E('tr', { 'class': 'tr' }, [
 			E('th', { 'class': 'th' }, _('应用分类')),
@@ -186,7 +189,7 @@ return view.extend({
 		});
 		if (arows.length === 1) arows.push(E('tr', { 'class': 'tr' }, E('td', { 'class': 'td', 'colspan': 5 }, _('暂无数据'))));
 		this._apps.innerHTML = '';
-		arows.forEach(function(r) { self._apps.appendChild(r); }.bind(this));
+		arows.forEach(function(r) { self._apps.appendChild(r); });
 	},
 
 	delete: function() {
