@@ -17,10 +17,19 @@ echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier.git;main' >
 
 # 1c. 磁盘管理 / eMMC 分区助手 / 客户端上网时间管控（固定已核实版本）
 echo 'src-git mini_diskmanager https://github.com/4IceG/luci-app-mini-diskmanager.git;main' >>feeds.conf.default
-# rothdren-lion/luci-app-route-tool v0.3.33-1（src-git 仅支持分支或 tag，不支持 commit hash）
-echo 'src-git route_tool https://github.com/rothdren-lion/luci-app-route-tool.git;v0.3.33-1' >>feeds.conf.default
 # securecrt/luci-access-control v0.4.5
 echo 'src-git access_control https://github.com/securecrt/luci-access-control.git;v0.4.5' >>feeds.conf.default
+
+# 1d. route-tool 是单包仓库（Makefile 在根目录），scripts/feeds 索引器无法解析根 Makefile，
+#     因此直接检出 tag v0.3.33-1 并拷入 package/，由 make defconfig 正常识别。
+rm -rf /tmp/route-tool-src package/luci-app-route-tool
+git clone --depth 1 --branch v0.3.33-1 https://github.com/rothdren-lion/luci-app-route-tool.git /tmp/route-tool-src \
+  || git clone --depth 1 https://github.com/rothdren-lion/luci-app-route-tool.git /tmp/route-tool-src
+mkdir -p package/luci-app-route-tool
+cp -rf /tmp/route-tool-src/. package/luci-app-route-tool/
+rm -rf package/luci-app-route-tool/.git
+[ -f package/luci-app-route-tool/Makefile ] || { echo "ERROR: route-tool Makefile 缺失" >&2; exit 1; }
+echo "route-tool: $(grep -m1 '^PKG_VERSION:=' package/luci-app-route-tool/Makefile || echo unknown)"
 
 # 2. 引入 Vantage 1.5.1 主题 + 仪表盘（LuCI 官方源没有这两个包，单独拉源码）
 rm -rf /tmp/vantage-src
