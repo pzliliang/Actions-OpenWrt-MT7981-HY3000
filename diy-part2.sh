@@ -13,7 +13,12 @@ sed -i "s/timezone='GMT0'/timezone='CST-8'/" package/base-files/files/bin/config
 sed -i 's/192\.168\.1\.1/192.168.10.1/g' package/base-files/files/bin/config_generate
 grep -q '192.168.10.1' package/base-files/files/bin/config_generate \
   || { echo "ERROR: config_generate 默认网关替换失败" >&2; exit 1; }
-#    failsafe 预启动地址在 .config 的 CONFIG_TARGET_PREINIT_IP 中同步设为 192.168.10.1
+#    同步改 Kconfig 默认值，确保多次 make defconfig 后 failsafe 地址不会被重置
+sed -i 's/default "192\.168\.1\.1"/default "192.168.10.1"/; s/default "192\.168\.1\.255"/default "192.168.10.255"/' \
+  package/base-files/image-config.in
+grep -q 'default "192.168.10.1"' package/base-files/image-config.in \
+  || { echo "ERROR: image-config.in failsafe 地址替换失败" >&2; exit 1; }
+#    failsafe 预启动地址在 .config 的 CONFIG_TARGET_PREINIT_IP 中同步设为 192.168.10.1（需 CONFIG_PREINITOPT=y）
 # 4. IPv4 单栈：让首次生成配置时完全不创建 IPv6 地址段与 wan6
 #    （config_generate 里所有 IPv6 初始化都用 /proc/sys/net/ipv6 做判断，屏蔽掉即可）
 sed -i 's|\[ -e /proc/sys/net/ipv6 \]|[ -e /proc/sys/net/ipv6-disabled ]|g' package/base-files/files/bin/config_generate
