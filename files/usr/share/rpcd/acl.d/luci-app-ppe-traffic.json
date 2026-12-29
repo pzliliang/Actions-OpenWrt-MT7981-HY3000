@@ -3,7 +3,8 @@
 		"description": "Grant read access to PPE hardware traffic statistics",
 		"read": {
 			"file": {
-				"/tmp/ppe_traffic.json": [ "read" ]
+				"/tmp/ppe_traffic.json": [ "read" ],
+				"/sys/class/thermal/thermal_zone0/temp": [ "read" ]
 			},
 			"ubus": {
 				"file": [ "read" ]

@@ -308,17 +308,25 @@ echo "EasyTier 已锁定到 ${EASYTIER_VER}"
 STATUS_JS=feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
 if [ -f "$STATUS_JS" ] && ! grep -q 'CPU Temperature' "$STATUS_JS"; then
   python3 - "$STATUS_JS" <<'PY'
-import sys
+import re, sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-old1 = "uci.load('system')]);},render:"
-new1 = "uci.load('system'),L.resolveDefault(fs.read('/sys/class/thermal/thermal_zone0/temp'),null)]);},render:"
-old2 = "var table=E('table',{'class':'table'});"
-new2 = "var _t=data[5];var _c=(_t!=null&&!isNaN(parseInt(_t,10)))?(parseInt(_t,10)/1000).toFixed(1)+' \u00b0C':null;if(_c)fields.push(_('CPU Temperature'),_c);var table=E('table',{'class':'table'});"
-if old1 not in s or old2 not in s:
+if "'require fs'" not in s:
+    s = "'require fs';\n" + s
+s1, n1 = re.subn(r"uci\.load\('system'\)(?=\s*\]\);)",
+                 "uci.load('system'), L.resolveDefault(fs.read('/sys/class/thermal/thermal_zone0/temp'), null)",
+                 s, count=1)
+inject = ("\n\t\tvar _t = data[5];\n"
+          "\t\tvar _c = (_t != null && !isNaN(parseInt(_t, 10))) ? "
+          "(parseInt(_t, 10) / 1000).toFixed(1) + ' \\u00b0C' : null;\n"
+          "\t\tif (_c) fields.push(_('CPU Temperature'), _c);\n")
+s2, n2 = re.subn(r"(\s*)var\s+table\s*=\s*E\('table',\s*\{\s*'class':\s*'table'\s*\}\);",
+                 lambda m: m.group(1) + inject.lstrip('\n') + m.group(1) + m.group(0).lstrip(),
+                 s1, count=1)
+if n1 != 1 or n2 != 1:
     sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度显示\n')
     sys.exit(4)
-open(p, 'w', encoding='utf-8').write(s.replace(old1, new1, 1).replace(old2, new2, 1))
+open(p, 'w', encoding='utf-8').write(s2)
 PY
   grep -q 'CPU Temperature' "$STATUS_JS" || { echo "ERROR: 温度显示补丁注入失败" >&2; exit 1; }
   echo "LuCI CPU 温度显示已注入"
