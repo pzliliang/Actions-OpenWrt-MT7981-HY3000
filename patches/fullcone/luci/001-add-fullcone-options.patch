@@ -3,21 +3,15 @@ Date: Wed, 9 Apr 2026 00:00:00 +0000
 Subject: [PATCH] luci-app-firewall: add SONiC fullcone NAT options (IPv4/IPv6)
 
 Add fullcone NAT configuration to the firewall web interface:
-
-  - Global "Fullcone NAT" and "Fullcone NAT (IPv6)" checkboxes in General Settings
+  - Global "Fullcone NAT" and "Fullcone NAT (IPv6)" checkboxes
   - Per-zone "Fullcone NAT", "IPv6 Masquerade" and "Fullcone NAT (IPv6)" checkboxes
   - Per-zone "Fullcone protocols" and "Fullcone protocols (IPv6)" multi-value
-
-defaults.fullcone / defaults.fullcone6 are global gates: when off, all zone-level
-fullcone settings for that family are ignored. When on, each zone must explicitly
-enable fullcone in its settings.
 ---
- htdocs/luci-static/resources/view/firewall/zones.js | 62 ++++++++++++++++++++++
- 1 file changed, 62 insertions(+)
-
 --- a/htdocs/luci-static/resources/view/firewall/zones.js
 +++ b/htdocs/luci-static/resources/view/firewall/zones.js
-@@ -57,2 +57,14 @@ return view.extend({
+@@ -55,6 +55,18 @@
+ 		};
+ 
  		o = s.option(form.Flag, 'drop_invalid', _('Drop invalid packets'));
 +
 +		o = s.option(form.Flag, 'fullcone', _('Fullcone NAT'),
@@ -32,7 +26,9 @@ enable fullcone in its settings.
 +		o.rmempty = true;
 +		o.optional = true;
  
-@@ -179,6 +185,20 @@ return view.extend({
+ 		let p = [
+ 			s.option(form.ListValue, 'input', _('Input')),
+@@ -176,6 +188,21 @@
  			return null;
  		};
  
@@ -54,7 +50,7 @@ enable fullcone in its settings.
  		o = s.taboption('general', form.Flag, 'mtu_fix', _('MSS clamping'));
  		o.modalonly = true;
  
-@@ -281,6 +301,42 @@ return view.extend({
+@@ -278,6 +305,39 @@
  		o.placeholder = '0.0.0.0/0';
  		o.modalonly = true;
  
