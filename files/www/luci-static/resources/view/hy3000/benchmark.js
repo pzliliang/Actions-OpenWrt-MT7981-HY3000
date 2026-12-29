@@ -47,15 +47,15 @@ return view.extend({
 
 		box.appendChild(E('h3', {}, _('Wi-Fi 发射功率读数')));
 		var wifiInfo = E('div', { 'style': 'font-size:13px;margin:6px 0 12px' },
-			st.wifi_txpower || _('未获取到 iw txpower 读数（主线 mt76 驱动对 nl80211 功率上报与闭源驱动不同，可在终端执行 iw dev wlan0 get txpower 核对）'));
+			st.wifi_txpower || _('未获取到 iw txpower 读数（主线 mt76 接口名为 phy0-ap0 / phy1-ap0，可在终端执行 iw dev phy0-ap0 get txpower 核对）'));
 		box.appendChild(wifiInfo);
 
 		box.appendChild(E('h3', {}, _('一键 CPU 跑分')));
 		box.appendChild(E('div', { 'style': 'font-size:13px;margin:6px 0 12px' }, [
-			_('已预置官方 CoreMark 命令「CPU 跑分 (CoreMark)」，点击下方可在服务 → 命令中执行，完成后回到本页查看分数。')
+			_('已预置官方 CoreMark 命令「CPU 跑分 (CoreMark)」，点击下方可在系统 → 自定义命令中执行，完成后回到本页查看分数。')
 		]));
 		var bar = E('div', { 'style': 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, [
-			E('a', { 'class': 'btn', 'href': L.url('admin/services/commands') }, _('前往运行 CPU 跑分')),
+			E('a', { 'class': 'btn', 'href': L.url('admin/system/commands') }, _('前往运行 CPU 跑分')),
 			E('button', { 'class': 'btn', 'type': 'button' }, _('立即刷新'))
 		]);
 		bar.lastChild.addEventListener('click', function() {
@@ -66,7 +66,7 @@ return view.extend({
 				kpi.children[2].children[1].textContent = b.ok ? b.score : '-';
 				kpi.children[3].children[1].textContent = b.ok ? b.seconds + ' s' : '-';
 				if (b.ok && b.time) kpi.children[2].children[2].textContent = b.time;
-				wifiInfo.textContent = s.wifi_txpower || _('未获取到 iw txpower 读数（主线 mt76 驱动对 nl80211 功率上报与闭源驱动不同，可在终端执行 iw dev wlan0 get txpower 核对）');
+				wifiInfo.textContent = s.wifi_txpower || _('未获取到 iw txpower 读数（主线 mt76 接口名为 phy0-ap0 / phy1-ap0，可在终端执行 iw dev phy0-ap0 get txpower 核对）');
 			});
 		});
 		box.appendChild(bar);
