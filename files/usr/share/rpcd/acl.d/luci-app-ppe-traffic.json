@@ -4,7 +4,10 @@
 		"read": {
 			"file": {
 				"/tmp/ppe_traffic.json": [ "read" ],
-				"/sys/class/thermal/thermal_zone0/temp": [ "read" ]
+				"/tmp/hy3000_status.json": [ "read" ],
+				"/tmp/hy3000_coremark.json": [ "read" ],
+				"/sys/class/thermal/thermal_zone0/temp": [ "read" ],
+				"/sys/devices/virtual/thermal/thermal_zone0/temp": [ "read" ]
 			},
 			"ubus": {
 				"file": [ "read" ]

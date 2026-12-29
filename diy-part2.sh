@@ -9,8 +9,11 @@
 find feeds/luci/collections -name Makefile -exec sed -i 's/luci-theme-bootstrap/luci-theme-vantage/g' {} \;
 # 2. 时区改为中国标准时间（默认 GMT0，不装 zonename 会显示 UTC）
 sed -i "s/timezone='GMT0'/timezone='CST-8'/" package/base-files/files/bin/config_generate
-# 3. 默认局域网地址保持上游默认 192.168.1.1（不改动 config_generate）
-#    failsafe 预启动地址在 .config 的 CONFIG_TARGET_PREINIT_IP 中同步设为 192.168.1.1
+# 3. 默认局域网地址改为 192.168.10.1（与用户现有内网 / failsafe 地址一致）
+sed -i 's/192\.168\.1\.1/192.168.10.1/g' package/base-files/files/bin/config_generate
+grep -q '192.168.10.1' package/base-files/files/bin/config_generate \
+  || { echo "ERROR: config_generate 默认网关替换失败" >&2; exit 1; }
+#    failsafe 预启动地址在 .config 的 CONFIG_TARGET_PREINIT_IP 中同步设为 192.168.10.1
 # 4. IPv4 单栈：让首次生成配置时完全不创建 IPv6 地址段与 wan6
 #    （config_generate 里所有 IPv6 初始化都用 /proc/sys/net/ipv6 做判断，屏蔽掉即可）
 sed -i 's|\[ -e /proc/sys/net/ipv6 \]|[ -e /proc/sys/net/ipv6-disabled ]|g' package/base-files/files/bin/config_generate
@@ -302,9 +305,10 @@ grep -q "${EASYTIER_VER}" feeds/easytier/version.mk \
   || { echo "ERROR: EasyTier 版本未锁定到 ${EASYTIER_VER}，检查 diy-part1.sh 的 feed" >&2; exit 1; }
 echo "EasyTier 已锁定到 ${EASYTIER_VER}"
 
-# 12. LuCI「状态 → 系统」增加 CPU 温度显示
-#     MT7981 主线 6.12 的 mtk-thermal 已在 /sys/class/thermal/thermal_zone0 提供 cpu-thermal，
-#     但官方 LuCI 状态页没有温度字段；通过 rpcd-mod-file 的 fs.read 读取并追加一行。
+# 12. LuCI「状态 → 系统」增加 CPU 温度 / 频率显示，并在架构后追加 MT7981
+#     rpcd 新版对 sysfs 符号链接做 realpath 二次 ACL 校验，直接读 thermal_zone0/temp
+#     会被拒绝；改由 ppe-traffic 采集器把温度/频率写入普通文件 /tmp/hy3000_status.json，
+#     ACL 只授权该普通文件（同时仍保留两条 sysfs 路径以兼容其他 rpcd 版本）。
 STATUS_JS=feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
 if [ -f "$STATUS_JS" ] && ! grep -q 'CPU Temperature' "$STATUS_JS"; then
   python3 - "$STATUS_JS" <<'PY'
@@ -314,24 +318,32 @@ s = open(p, encoding='utf-8').read()
 if "'require fs'" not in s:
     s = "'require fs';\n" + s
 s1, n1 = re.subn(r"uci\.load\('system'\)(?=\s*\]\);)",
-                 "uci.load('system'), L.resolveDefault(fs.read('/sys/class/thermal/thermal_zone0/temp'), null)",
+                 "uci.load('system'), L.resolveDefault(fs.read('/tmp/hy3000_status.json'), null)",
                  s, count=1)
-inject = ("\n\t\tvar _t = data[5];\n"
-          "\t\tvar _c = (_t != null && !isNaN(parseInt(_t, 10))) ? "
-          "(parseInt(_t, 10) / 1000).toFixed(1) + ' \\u00b0C' : null;\n"
-          "\t\tif (_c) fields.push(_('CPU Temperature'), _c);\n")
+inject = ("\n\t\tvar _hs = data[5];\n"
+          "\t\tvar _st = null;\n"
+          "\t\ttry { _st = _hs && typeof _hs === 'object' ? _hs : JSON.parse(String(_hs || '')); } catch (e) {}\n"
+          "\t\tif (_st && _st.temp_c != null) fields.push(_('CPU Temperature'), _st.temp_c + ' \\u00b0C');\n"
+          "\t\tif (_st && _st.freq_label) fields.push(_('CPU Frequency'), _st.freq_label);\n")
 s2, n2 = re.subn(r"(\s*)var\s+table\s*=\s*E\('table',\s*\{\s*'class':\s*'table'\s*\}\);",
                  lambda m: m.group(1) + inject.lstrip('\n') + m.group(1) + m.group(0).lstrip(),
                  s1, count=1)
 if n1 != 1 or n2 != 1:
-    sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度显示\n')
+    sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度/频率显示\n')
     sys.exit(4)
+s3, n3 = re.subn(r"_('Architecture'),\s*boardinfo\.system",
+                 "_('Architecture'),(boardinfo.system||'')+(boardinfo.board_name==='philips,hy3000'?' (MT7981)':'')",
+                 s2, count=1)
+if n3 != 1:
+    sys.stderr.write('WARNING: 10_system.js 未匹配 Architecture 字段，跳过 MT7981 追加\n')
+else:
+    s2 = s3
 open(p, 'w', encoding='utf-8').write(s2)
 PY
   grep -q 'CPU Temperature' "$STATUS_JS" || { echo "ERROR: 温度显示补丁注入失败" >&2; exit 1; }
-  echo "LuCI CPU 温度显示已注入"
+  echo "LuCI CPU 温度 / 频率显示与架构 MT7981 已注入"
 else
-  echo "WARNING: 未找到 $STATUS_JS，CPU 温度显示未注入" >&2
+  echo "WARNING: 未找到 $STATUS_JS，状态页补丁未注入" >&2
 fi
 
 # 13. 新增功能关键符号校验
@@ -357,13 +369,16 @@ for f in usr/bin/ppe-traffic \
   [ -f "files/$f" ] || { echo "ERROR: PPE 流量监控缺少 files/$f" >&2; exit 1; }
 done
 for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
-         etc/uci-defaults/99-wireless-init; do
+         usr/bin/hy3000-coremark etc/uci-defaults/99-root-no-password \
+         etc/uci-defaults/99-hy3000-share; do
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
 for f in usr/share/luci/menu.d/luci-app-ppe-traffic.json \
          usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
-         www/luci-static/resources/view/ppe-traffic/status.js; do
+         usr/share/luci/menu.d/luci-app-hy3000-tools.json \
+         www/luci-static/resources/view/ppe-traffic/status.js \
+         www/luci-static/resources/view/hy3000/benchmark.js; do
   python3 -c "import json,sys; json.load(open(sys.argv[1],encoding='utf-8'))" "files/$f" 2>/dev/null \
     || python3 -c "import sys; s=open(sys.argv[1],encoding='utf-8').read(); assert \"'use strict'\" in s" "files/$f" \
     || { echo "ERROR: $f 语法校验失败" >&2; exit 1; }
@@ -371,4 +386,32 @@ done
 grep -q '^CONFIG_PACKAGE_rpcd-mod-file=y' .config \
   || { echo "ERROR: rpcd-mod-file 未选中，LuCI 无法读取 PPE 统计 JSON" >&2; exit 1; }
 echo "PPE 硬件加速 IP 流量统计 / 监控 / 应用分类审计已注入"
+
+# 15. HY3000 CPU 固定频率基准（MT7981 无 cpufreq，频率由 BL2/ARMPLL 设定）
+#     写入普通文件供采集器与 LuCI 展示；不改 DTS clock-frequency，避免影响 timer/NTP。
+OC_MHZ="${CPU_OC_MHZ:-1300}"
+case "$OC_MHZ" in ''|*[!0-9]*) OC_MHZ=1300 ;; esac
+if [ "$OC_MHZ" -lt 1300 ] || [ "$OC_MHZ" -gt 2000 ]; then OC_MHZ=1300; fi
+echo "$OC_MHZ" > files/etc/hy3000-cpu-oc
+echo "HY3000 BL2 频率基准已写入: ${OC_MHZ} MHz（运行时优先读 cpufreq，缺失时显示该值）"
+
+# 16. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
+for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \
+           CONFIG_PACKAGE_luci-app-mini-diskmanager CONFIG_PACKAGE_luci-app-route-tool \
+           CONFIG_PACKAGE_luci-app-samba4 CONFIG_PACKAGE_samba4-server \
+           CONFIG_PACKAGE_luci-app-access-control CONFIG_PACKAGE_coremark; do
+  grep -q "^${opt}=y" .config \
+    || { echo "ERROR: ${opt} 未进入 .config，检查 .config 与 feeds" >&2; exit 1; }
+done
+grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_philips_hy3000=y' .config \
+  || { echo "ERROR: HY3000 设备未选中" >&2; exit 1; }
+for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
+  if grep -q "^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_${dev}=y" .config; then
+    echo "ERROR: 本 fork 仅保留 HY3000，不应选中 ${dev}" >&2; exit 1
+  fi
+done
+echo "Vantage 1.5.1 / 磁盘管理 / eMMC 工具 / Samba / 时间管控 / CoreMark / 单设备选包校验通过"
+
+# 17. 安全默认提示（开放 Wi-Fi + root 空密码 + 局域网共享）
+echo "NOTE: 默认 Wi-Fi SSID 'Openwrt' 无密码、root 空密码、Samba 仅 LAN 且 guest 只读；请首次登录后尽快加固。"
 echo "diy-part2 done."

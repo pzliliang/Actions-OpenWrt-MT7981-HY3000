@@ -51,6 +51,45 @@ sample() {
     } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
             -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -f "$AWK" > "$OUT.tmp" \
         && mv -f "$OUT.tmp" "$OUT"
+
+    # 顺带采集 CPU 温度 / 频率与无线发射功率到普通文件，供 LuCI 状态页读取，
+    # 规避新版 rpcd 对 /sys/class/thermal 符号链接的 realpath 二次 ACL 校验。
+    TEMP_C=""
+    if [ -r /sys/class/thermal/thermal_zone0/temp ]; then
+        TEMP_RAW=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+        case "$TEMP_RAW" in
+            ''|*[!0-9]*) ;;
+            *) TEMP_C=$(awk -v v="$TEMP_RAW" 'BEGIN{printf "%.1f", v/1000}') ;;
+        esac
+    fi
+    FREQ_MHZ=0
+    FREQ_LABEL=""
+    if [ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq ]; then
+        F_RAW=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null)
+        case "$F_RAW" in
+            ''|*[!0-9]*) FREQ_MHZ=0 ;;
+            *) FREQ_MHZ=$((F_RAW / 1000)) ;;
+        esac
+    fi
+    case "$FREQ_MHZ" in ''|*[!0-9]*) FREQ_MHZ=0 ;; esac
+    if [ "$FREQ_MHZ" -gt 0 ]; then
+        FREQ_LABEL="${FREQ_MHZ} MHz (实时)"
+    else
+        FREQ_MHZ=$(cat /etc/hy3000-cpu-oc 2>/dev/null || echo 1300)
+        case "$FREQ_MHZ" in ''|*[!0-9]*) FREQ_MHZ=1300 ;; esac
+        FREQ_LABEL="${FREQ_MHZ} MHz (BL2 固定)"
+    fi
+    WIFI_POWER=""
+    if command -v iw >/dev/null 2>&1; then
+        for wif in /sys/class/net/wlan*; do
+            [ -d "$wif" ] || continue
+            p=$(iw dev "$(basename "$wif")" get txpower 2>/dev/null | awk '/txpower/{print $2}')
+            [ -n "$p" ] && WIFI_POWER="${WIFI_POWER:+${WIFI_POWER}; }$(basename "$wif"): ${p} dBm"
+        done
+    fi
+    printf '{"temp_c":%s,"freq_mhz":%d,"freq_label":"%s","wifi_txpower":"%s","updated":%d}\n' \
+        "${TEMP_C:-null}" "$FREQ_MHZ" "$FREQ_LABEL" "$WIFI_POWER" "$UPDATED" \
+        > /tmp/hy3000_status.json.tmp && mv -f /tmp/hy3000_status.json.tmp /tmp/hy3000_status.json
     BASELINE=0
     find "$STATE_DIR" -name 'daily_*' -mtime +35 -delete 2>/dev/null
     find "$STATE_DIR" -name 'app_daily_*' -mtime +35 -delete 2>/dev/null

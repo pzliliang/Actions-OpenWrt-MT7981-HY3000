@@ -1,0 +1,13 @@
+{
+	"admin/status/hy3000-tools": {
+		"title": "CPU 跑分与硬件状态",
+		"order": 53,
+		"action": {
+			"type": "view",
+			"path": "hy3000/benchmark"
+		},
+		"depends": {
+			"acl": [ "luci-app-ppe-traffic" ]
+		}
+	}
+}

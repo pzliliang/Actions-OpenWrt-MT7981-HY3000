@@ -1,10 +1,8 @@
-# Actions-OpenWrt-MT7981
+# Actions-OpenWrt-MT7981-HY3000
 
-基于 **GitHub Actions** 自动编译的 OpenWrt 固件，面向 MT7981B（MediaTek Filogic）平台的三款运营商 / 品牌定制路由器：
+基于 **GitHub Actions** 自动编译的 OpenWrt 固件，本 fork **仅面向 Philips HY3000**（MT7981B / eMMC），已剔除 RAX3000M / 360T7 / CT3003 产物，避免刷错。
 
-**CMCC RAX3000M**、**Qihoo 360T7** 与 **Cetron CT3003**
-
-固件源码为 OpenWrt 官方仓库，分支 **v25.12.7**；预置 PassWall2 与 Vantage 主题，IPv4 单栈，默认启用 **BBR** 拥塞控制。
+固件源码为 OpenWrt 官方仓库，分支 **v25.12.7**；预置 PassWall2、Full Cone NAT、EasyTier、Vantage 1.5.1 主题 + 仪表盘、PPE 硬件加速流量监控、磁盘管理 / eMMC 分区助手、Samba 局域网共享、客户端时间管控与 CoreMark CPU 跑分；IPv4 单栈，默认启用 **BBR** 拥塞控制，默认网关 **192.168.10.1**。
 
 ---
 
@@ -14,10 +12,8 @@
 | --- | --- |
 | 固件版本 | OpenWrt **v25.12.7**（官方源码 `openwrt/openwrt`，分支 `v25.12.7`） |
 | 芯片平台 | MediaTek Filogic **MT7981B**（`mediatek/filogic`） |
-| 设备 1 | **CMCC RAX3000M**（中国移动 RAX3000M，目标名 `cmcc_rax3000m`） |
-| 设备 2 | **Qihoo 360T7**（奇虎 360 T7，目标名 `qihoo_360t7`） |
-| 设备 3 | **Cetron CT3003**（目标名 `cetron_ct3003`，DTS `mt7981b-cetron-ct3003-ubootmod`，OpenWrt U-Boot / FIT 布局，产物为 `.itb`） |
-| 编译方式 | 一次构建同时产出三款设备的固件（`CONFIG_TARGET_MULTI_PROFILE=y`） |
+| 设备 | **Philips HY3000**（目标名 `philips_hy3000`，DTS `mt7981b-philips-hy3000`，eMMC sysupgrade-tar，产物为 `.bin`） |
+| 编译方式 | 仅构建 HY3000 单一设备，Release 白名单只发布 `*philips_hy3000*squashfs-sysupgrade.bin` 与 `sha256sums` |
 | 运行环境 | GitHub Actions `ubuntu-22.04`，单次构建超时上限 360 分钟 |
 
 > 目标名以 OpenWrt 官方设备定义为准。刷机前请核对自己的硬件版本与目标名是否一致，尤其同型号存在不同存储版本时。
@@ -31,7 +27,7 @@
 - `luci` —— LuCI Web 管理界面
 - `luci-app-firewall` —— 防火墙配置界面
 - `luci-lib-jsonc` —— LuCI JSON 解析库
-- `luci-theme-vantage` —— 默认主题（Vantage，源码取自 `anothaDev/luci-theme-vantage`）
+- `luci-theme-vantage` + `luci-app-vantage` —— Vantage **v1.5.1** 主题与实时仪表盘（源码取自 `anothaDev/luci-theme-vantage` tag `v1.5.1`）
 - 界面语言：简体中文（`CONFIG_LUCI_LANG_zh_Hans=y`）
 
 **代理工具**
@@ -529,9 +525,9 @@ OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` �
 
 **产物**：`*philips_hy3000*squashfs-sysupgrade.bin`（eMMC 用，不是 `.itb`）。
 
-**刷机前提**：本固件只替换系统（kernel/rootfs 分区），**不含 BL2 / U-Boot / GPT**。机器上需要已刷好适配 HY3000 的 U-Boot 与 GPT 分区表（社区常用 `mt7981_philips_hy3000-fip.bin` + `Philips hy3000-PMBR-gpt.bin`）。在 U-Boot WebUI 刷入该 `.bin`，或已在 OpenWrt 下时用 `sysupgrade -n` 升级。默认 LAN 地址为 `192.168.1.1`（failsafe 地址同步为 `192.168.1.1`）。
+**刷机前提**：本固件只替换系统（kernel/rootfs 分区），**不含 BL2 / U-Boot / GPT**。机器上需要已刷好适配 HY3000 的 U-Boot 与 GPT 分区表（社区常用 `mt7981_philips_hy3000-fip.bin` + `Philips hy3000-PMBR-gpt.bin`）。在 U-Boot WebUI 刷入该 `.bin`，或已在 OpenWrt 下时用 `sysupgrade -n` 升级。默认 LAN 地址为 `192.168.10.1`（failsafe 地址同步为 `192.168.10.1`）。
 
-**预置无线**：`files/etc/config/wireless` 已内置双频 mac80211 配置（2.4G `OpenWrt` ch6 HE20 / 5G `OpenWrt-5G` ch36 HE80），避免旧配置里的原厂 `mtwifi` 段导致无 Wi-Fi。固件**不内置任何个人 SSID 或密码**；首次启动时 `99-wireless-init` 会把占位密钥替换为随机 WPA2 密码并打印到串口控制台，刷机后请在 LuCI「网络 → 无线」改成自己的密码。
+**预置无线与登录（开放默认，仅限可信环境）**：`files/etc/config/wireless` 内置双频 mac80211 配置（2.4G ch6 HE20 / 5G ch36 HE80），双频 SSID 均为 `Openwrt`、`encryption none`（**无密码**）；root 默认**空密码**（`99-root-no-password` 保障）。固件不内置任何个人 SSID 或密码，但开放 Wi-Fi + root 空密码 + 局域网共享叠加意味着附近任何设备都可连入并以 root 完全控制路由器；**首次登录后请立即在「网络 → 无线」与「系统 → 管理权」设置密码**。
 
 **附加功能（2026-12-29 新版）**：
 - **Full Cone NAT**：集成 [openwrt-sonic-fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone)（SONiC 内核补丁，无需额外内核模块，支持 per-zone / per-protocol 控制与 LuCI 选项）。首次不保留配置刷机自动打开全局与 wan 区；若 `sysupgrade` 保留了旧配置，需手动执行：
@@ -545,7 +541,7 @@ OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` �
 - **CPU 温度显示**：主线 6.12 的 `mtk-thermal` 已提供 `/sys/class/thermal/thermal_zone0`，给 LuCI「状态 → 系统」补上 `CPU Temperature` 一行。
 - **CPU 频率选择**：触发构建时在 `cpu_oc` 中选择 1600（默认）/ 1700 / 1800 / 1300 MHz（1300 = 原厂 1.3 GHz）；仅影响 BL2 preloader，不随 sysupgrade 写入。
 
-**已知边界**：无线使用主线开源 `mt76` 驱动（非 MTK 闭源 `mt_wifi`），功率/信号表现与 hanwckf 闭源驱动固件不同；硬件卸载只覆盖有线 WAN→LAN（Wi-Fi 侧 WED 未启用）；首次刷机前请备份 `factory` 分区，并准备 USB-TTL 救砖手段。CPU 超频 BL2 仅面向原仓库三款设备，不提供 HY3000 专用 `preloader.bin`。
+**已知边界**：无线使用主线开源 `mt76` 驱动（非 MTK 闭源 `mt_wifi`），LuCI 无线页的功率档位依赖 `iwinfo.txpowerlist`，主线驱动上报与闭源不同；可在「状态 → CPU 跑分与硬件状态」查看 `iw dev <ifname> get txpower` 读数。硬件卸载只覆盖有线 WAN→LAN（Wi-Fi 侧 WED 未启用）；首次刷机前请备份 `factory` 分区，并准备 USB-TTL 救砖手段。MT7981 主线无 cpufreq 动态调频，CPU 频率由 BL2/ARMPLL 固定；本 fork 不发布 HY3000 专用 `preloader.bin`，工作流中的 `cpu_oc` 选项仅供自行构建 BL2 时使用。Full Cone NAT 为 IPv4（固件 IPv4 单栈）；应用分类采用 PPE 端口启发式，真 nDPI 与硬件卸载互斥，未启用。
 
 ---
 

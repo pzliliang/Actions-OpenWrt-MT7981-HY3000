@@ -1,5 +1,5 @@
 'use strict';
-'require baseclass';
+'require view';
 'require fs';
 
 var APP_META = {
@@ -45,11 +45,17 @@ function bar(pct, color, width) {
 		E('div', { 'class': 'progress-bar', 'style': 'width:%.1f%%;background:%s'.format(p, color) }));
 }
 
-return baseclass.extend({
+function parseJSON(raw) {
+	if (!raw) return null;
+	if (typeof raw === 'object') return raw;
+	try { return JSON.parse(String(raw)); } catch (e) { return null; }
+}
+
+return view.extend({
 	title: _('IP 流量监控'),
 
 	load: function() {
-		return L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null);
+		return L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null).then(parseJSON);
 	},
 
 	render: function(data) {
@@ -103,7 +109,8 @@ return baseclass.extend({
 	_refresh: function() {
 		var self = this;
 		if (this._paused) return;
-		L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null).then(function(d) {
+		L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null).then(function(raw) {
+			var d = parseJSON(raw);
 			if (d && d.ok) {
 				self._last = d;
 				self._render(d);

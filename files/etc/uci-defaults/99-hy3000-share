@@ -1,0 +1,69 @@
+#!/bin/sh
+# HY3000 首次启动默认配置：
+# 1) 局域网共享目录 /mnt/share（仅 LAN 可访问，guest 只读）
+# 2) luci-app-commands 预置 CoreMark 一键 CPU 跑分命令
+# 不改动 /overlay、factory 分区与 boot 分区，也不自动挂载大分区，避免误格式化。
+
+mkdir -p /mnt/share
+if [ ! -f /mnt/share/README.txt ]; then
+	cat > /mnt/share/README.txt <<'EOF'
+Philips HY3000 局域网共享目录
+
+默认通过 Samba 以 guest 只读方式共享（仅 LAN）。
+如需扩展容量，请先在「系统 → 磁盘管理」中安全挂载 eMMC 大分区
+（如 /dev/mmcblk0p7、/dev/mmcblk0p8）到 /mnt/ 下，再在
+「服务 → 网络共享」中新增共享指向该挂载点。
+
+严禁删除或格式化：mmcblk0boot0、mmcblk0boot1、/dev/mmcblk0p3 (factory)。
+出厂 Wi-Fi 为开放网络且 root 无密码，请勿在不可信环境开启写权限。
+EOF
+fi
+
+# Samba：仅监听 LAN，guest 只读，禁止共享根目录 / /overlay / factory / boot
+if [ -f /etc/config/samba ]; then
+	uci -q set 'samba.@samba[0].interface=lan'
+	uci -q set 'samba.@samba[0].workgroup=WORKGROUP'
+	uci -q set 'samba.@samba[0].homes=0'
+	uci -q set 'samba.@samba[0].autoshare=0'
+	uci -q set 'samba.@samba[0].enabled=1'
+	for s in $(uci -q show samba | awk -F'[.=]' '$1=="samba" && $2 ~ /^@sambashare/ {print $2}'); do
+		v=$(uci -q get "samba.$s.name" | tr -d "'")
+		[ "$v" = "HY3000-Share" ] || uci -q delete "samba.$s"
+	done
+	found_share=""
+	for s in $(uci -q show samba | awk -F'[.=]' '$1=="samba" && $2 ~ /^@sambashare/ {print $2}'); do
+		v=$(uci -q get "samba.$s.name" | tr -d "'")
+		[ "$v" = "HY3000-Share" ] && found_share="$s"
+	done
+	if [ -z "$found_share" ]; then
+		sec=$(uci -q add samba sambashare)
+	else
+		sec="$found_share"
+	fi
+	uci -q set "samba.$sec.name=HY3000-Share"
+	uci -q set "samba.$sec.path=/mnt/share"
+	uci -q set "samba.$sec.read_only=1"
+	uci -q set "samba.$sec.guest_ok=1"
+	uci -q set "samba.$sec.force_user=root"
+	uci -q set "samba.$sec.browseable=1"
+	uci -q set "samba.$sec.enabled=1"
+	uci commit samba
+	/etc/init.d/samba4 enable 2>/dev/null || true
+fi
+
+# luci-app-commands：一键 CoreMark CPU 跑分
+if [ -f /etc/config/commands ]; then
+	found_cmd=""
+	for c in $(uci -q show commands | awk -F'[.=]' '$1=="commands" && $2 ~ /^@command/ {print $2}'); do
+		v=$(uci -q get "commands.$c.command" | tr -d "'")
+		[ "$v" = "/usr/bin/hy3000-coremark" ] && found_cmd="$c"
+	done
+	if [ -z "$found_cmd" ]; then
+		sec=$(uci -q add commands command)
+		uci -q set "commands.$sec.name=CPU 跑分 (CoreMark)"
+		uci -q set "commands.$sec.command=/usr/bin/hy3000-coremark"
+		uci commit commands
+	fi
+fi
+
+exit 0

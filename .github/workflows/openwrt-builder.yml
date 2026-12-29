@@ -1,5 +1,5 @@
 #
-# Build OpenWrt (official source, v25.12.7) for CMCC RAX3000M / Qihoo 360T7 / Cetron CT3003 / Philips HY3000
+# Build OpenWrt (official source, v25.12.7) for Philips HY3000 only (MT7981B / eMMC)
 # Target: mediatek/filogic (MT7981B)
 # Features: IPv4-only / Vantage theme / PassWall2 / SQM / DDNS / WOL / nlbwmon / UPnP / WireGuard
 #
@@ -85,19 +85,20 @@ jobs:
         # Windows 上传的 .config 可能带 CRLF，Kconfig 会整行跳过 CONFIG
         sed -i 's/\r$//' .config
         make defconfig
-        # 若某设备的 DEVICE_ 符号被 make defconfig 静默丢弃，直接补写回 .config 再解析一次
+        # 若 HY3000 的 DEVICE_ 符号被 make defconfig 静默丢弃，直接补写回 .config 再解析一次
         # （旧版教程里的 ./scripts/config -e 在 v25.12.2 不可用：scripts/config 已是目录，会报 exit 126）
-        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003 philips_hy3000; do
-          grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_${dev}=y" .config \
-            || { echo "补写设备符号：${dev}"; echo "CONFIG_TARGET_mediatek_filogic_DEVICE_${dev}=y" >> .config; }
-        done
+        grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_philips_hy3000=y" .config \
+          || echo "CONFIG_TARGET_mediatek_filogic_DEVICE_philips_hy3000=y" >> .config
         make defconfig
         echo "==== defconfig 后实际选中的设备项 ===="
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config || true
-        echo "==== 关键配置检查 ===="
-        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003 philips_hy3000; do
-          grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_${dev}=y" .config \
-            || { echo "❌ 未选中设备 ${dev}"; exit 1; }
+        echo "==== 关键配置检查（仅 HY3000）===="
+        grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_philips_hy3000=y" .config \
+          || { echo "::error::未选中设备 philips_hy3000"; exit 1; }
+        for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
+          if grep -qE "^CONFIG_TARGET_(DEVICE_)?mediatek_filogic_DEVICE_${dev}=y" .config; then
+            echo "::error::本 fork 仅保留 HY3000，不应选中 ${dev}"; exit 1
+          fi
         done
         for p in luci-app-passwall2 sing-box; do
           grep -q "^CONFIG_PACKAGE_${p}=y" .config \
@@ -141,9 +142,22 @@ jobs:
         echo "✅ Full Cone NAT（SONiC）内核 / firewall4 / LuCI 补丁已应用"
         grep -q 'CPU Temperature' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
           || { echo "::error::LuCI CPU 温度显示补丁未应用"; exit 1; }
-        echo "✅ LuCI 状态页 CPU 温度显示已应用"
+        grep -q '(MT7981)' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
+          || { echo "::error::状态页架构 MT7981 补丁未应用"; exit 1; }
+        echo "✅ LuCI 状态页 CPU 温度 / 频率与架构 MT7981 已应用"
+        echo "==== 本轮新增功能选包检查 ===="
+        for p in luci-app-vantage luci-theme-vantage luci-app-mini-diskmanager luci-app-route-tool \
+                 luci-app-samba4 samba4-server luci-app-access-control coremark; do
+          grep -q "^CONFIG_PACKAGE_${p}=y" .config \
+            || { echo "::error::${p} 未被解析，检查 .config 与 feeds"; exit 1; }
+        done
+        echo "✅ Vantage 1.5.1 仪表盘 / 磁盘管理 / eMMC 工具 / Samba / 时间管控 / CoreMark 已选中"
+        grep -q '^CONFIG_TARGET_PREINIT_IP="192.168.10.1"' .config \
+          || { echo "::error::failsafe 默认地址不是 192.168.10.1"; exit 1; }
+        grep -q '192.168.10.1' package/base-files/files/bin/config_generate \
+          || { echo "::error::默认 LAN 地址未改为 192.168.10.1"; exit 1; }
         echo "✅ 默认网关：$(grep '^CONFIG_TARGET_PREINIT_IP' .config)"
-        echo "版本号：$(grep '^CONFIG_VERSION_NUMBER' .config || true)"
+        echo "版本号：$(grep '^CONFIG_VERSION_NUMBER' .config || true) / $(grep '^CONFIG_VERSION_CODE' .config || true)"
         echo "IPv6 组件 odhcp6c：$(grep -c '^CONFIG_PACKAGE_odhcp6c=y' .config || true)"
     - name: Download package
       id: package
@@ -166,10 +180,7 @@ jobs:
           echo "::error::编译失败，请查看上方 make 输出"
           exit 1
         fi
-        # 收集所有已选设备名，拼到产物名里
-        echo "==== 关键产物检查：CT3003 必须是 ubootmod 的 itb ===="
-        ls -l bin/targets/mediatek/filogic/*cetron_ct3003*squashfs-sysupgrade.itb \
-          || { echo "::error::CT3003 没有生成 .itb 产物（仍是 stock 的 .bin），请检查 filogic.mk 替换是否生效"; exit 1; }
+        # 收集已选设备名，拼到产物名里（本 fork 仅 HY3000）
         echo "==== 关键产物检查：HY3000 必须生成 eMMC sysupgrade.bin ===="
         ls -l bin/targets/mediatek/filogic/*philips_hy3000*squashfs-sysupgrade.bin \
           || { echo "::error::HY3000 没有生成 sysupgrade.bin，请检查 DTS 与 filogic.mk 设备定义"; exit 1; }
@@ -210,23 +221,10 @@ jobs:
               || { echo "::error::$f 里没有超频标记，ATF 补丁可能没打上"; exit 1; }
           fi
         done
-        if [ -n "${CPU_OC_MHZ:-}" ] && [ "${CPU_OC_MHZ}" != "0" ] && [ "$found" -eq 0 ]; then
-          echo "::error::没有生成任何 preloader.bin，超频 BL2 没有产出，检查 ATF/uboot 构建"
-          exit 1
+        if [ -n "${CPU_OC_MHZ:-}" ] && [ "${CPU_OC_MHZ}" != "0" ] && [ "${CPU_OC_MHZ}" != "1300" ] && [ "$found" -eq 0 ]; then
+          echo "::warning::未产出 HY3000 的 preloader.bin（BL2）；本构建仅发布 sysupgrade.bin，CPU 频率仍由现有 BL2 决定"
         fi
-        echo "✅ preloader 检查通过（$found 个）"
-        # 三个机型各自的 BL2 都必须在本构建里产出：CT3003 用的是 360T7 那条 ATF 变体
-        # （spim-nand-ddr3-1866），少建 360T7 就会缺 CT3003 的 preloader，README 里却还发着它。
-        missing=""
-        for pat in '*nand-ddr3-*preloader.bin' '*nand-ddr4-*preloader.bin' \
-                   '*qihoo_360t7-*preloader.bin' '*cetron_ct3003-*preloader.bin'; do
-          ls $pat >/dev/null 2>&1 || missing="$missing $pat"
-        done
-        if [ -n "$missing" ]; then
-          echo "::error::以下 BL2 产物缺失：${missing}（CT3003 依赖同一构建里的 360T7 ATF 变体）"
-          exit 1
-        fi
-        echo "✅ 三机型 BL2 产物齐全（RAX nand-ddr3/ddr4 + 360T7 + CT3003）"
+        echo "✅ preloader 检查通过（$found 个；不随 Release 发布，避免刷错 BL2）"
     - name: Upload bin directory
       uses: actions/upload-artifact@main
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
@@ -240,14 +238,17 @@ jobs:
         set -e
         cd openwrt/bin/targets/*/*
         rm -rf packages
-        # 清理：去掉 RAX3000M 的 eMMC 相关文件
-        rm -f *emmc*
-        rm -f mt7986-* mt7987-* mt7988-*
-        # 清理：RAX3000M 目标机是 DDR4 版，DDR3 的 BL2/UBoot 产物一律不发，避免刷错变砖
-        rm -f *ddr3*
-        # 同步清掉 sha256sums 里对应的行
-        [ -f sha256sums ] && sed -i '/emmc/d;/ddr3/d' sha256sums || true
-        echo "==== 发布产物（DDR3 已剔除）===="
+        # 白名单：仅发布 Philips HY3000 的 eMMC sysupgrade.bin，剔除其余机型与 BL2，避免刷错
+        find . -maxdepth 1 -type f ! -name '*philips_hy3000*squashfs-sysupgrade.bin' ! -name 'sha256sums' -delete
+        if [ -f sha256sums ]; then
+          grep 'philips_hy3000.*squashfs-sysupgrade.bin' sha256sums > sha256sums.hy3000 || true
+          if [ -s sha256sums.hy3000 ]; then
+            mv -f sha256sums.hy3000 sha256sums
+          else
+            rm -f sha256sums.hy3000 sha256sums
+          fi
+        fi
+        echo "==== 发布产物（仅 Philips HY3000）===="
         ls -lh
         echo "FIRMWARE=$PWD" >> $GITHUB_ENV
         echo "status=success" >> $GITHUB_OUTPUT
@@ -263,24 +264,32 @@ jobs:
       run: |
         echo "release_tag=$(date +"%Y.%m.%d-%H%M")-r${{ github.run_number }}" >> $GITHUB_OUTPUT
         {
-          echo "OpenWrt v25.12.7 · MT7981（RAX3000M / 360T7 / CT3003 / Philips HY3000）"
+          echo "Philips HY3000 专用固件 · OpenWrt v25.12.7 · MT7981B / eMMC"
           echo
-          echo "新增：Full Cone NAT（SONiC）、EasyTier v2.7.2 + LuCI、LuCI CPU 温度显示、默认网关 192.168.1.1、"
-          echo "      HY3000 预置双频 Wi-Fi（OpenWrt / OpenWrt-5G，首次启动自动生成随机 WPA2 密码，请在 LuCI 修改为自己的密码）。"
+          echo "本次统一修复与新增："
+          echo "  - 默认 LAN / failsafe 网关：192.168.10.1"
+          echo "  - 修复「状态 → IP 流量监控」页面 TypeError（PPE 硬件流表统计 / 实时速率 / 应用分类）"
+          echo "  - 修复 CPU 温度不显示（rpcd symlink ACL），状态页新增 CPU 频率与架构 MT7981 标识"
+          echo "  - Vantage 主题 + 仪表盘升级到 v1.5.1，修复版本号重复（25.12.6 r33553-be3d18fc70）"
+          echo "  - Full Cone NAT（SONiC，IPv4）、PassWall2（sing-box）、EasyTier v2.7.2"
+          echo "  - 磁盘管理（mini-diskmanager）+ eMMC 分区助手（route-tool）+ Samba 局域网共享（默认 LAN guest 只读）"
+          echo "  - 客户端上网时间管控（luci-app-access-control，按 MAC + 时段）"
+          echo "  - CPU 跑分（官方 CoreMark，服务 → 命令一键运行；结果见 状态 → CPU 跑分与硬件状态）"
+          echo
+          echo "固件：仅发布 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar），其他机型已剔除。"
+          echo "BL2：不随 Release 发布 preloader.bin；CPU 频率仍由设备现有 BL2/ARMPLL 决定（MT7981 无 cpufreq 动态调频）。"
+          echo
+          echo "⚠️ 安全提醒（按需求设置的保守/开放默认）：Wi-Fi 双频均为开放网络 SSID 'Openwrt'、无密码，"
+          echo "   root 默认空密码。任何能连入该 Wi-Fi 的设备都可直接以 root 登录路由器并访问局域网共享。"
+          echo "   仅限可信隔离环境临时使用，首次登录后请立即在「网络 → 无线」和「系统 → 管理权」设置密码。"
+          echo
           echo "⚠️ 若 sysupgrade 保留了旧配置，Full Cone NAT 需在 LuCI 防火墙页面勾选全局与 wan 区，或执行："
           echo "   uci set firewall.@defaults[0].fullcone='1'"
           echo "   uci set firewall.@zone[1].fullcone='1'   # wan 区（按实际索引）"
           echo "   uci commit firewall && /etc/init.d/firewall restart"
           echo
-          echo "固件：RAX3000M / 360T7 / CT3003 下载 *squashfs-sysupgrade.itb；"
-          echo "      Philips HY3000 下载 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar）。"
-          if [ "${CPU_OC_MHZ:-0}" = "0" ]; then
-            echo "BL2：*preloader*.bin 为原厂 1.3 GHz 引导块（BL2），不是 sysupgrade 文件。"
-          else
-            echo "BL2：*preloader*.bin 为 CPU 超频 ${CPU_OC_MHZ} MHz 的引导块（BL2），"
-            echo "     不是 sysupgrade 文件，刷写有风险，步骤与回滚见仓库 README「CPU 超频」一节。"
-            echo "     RAX3000M 仅提供 NAND + DDR4 版 preloader（DDR3 产物已在打包时剔除）。"
-          fi
+          echo "⚠️ 磁盘操作风险：严禁删除或格式化 mmcblk0boot0/1、/dev/mmcblk0p3 (factory) 与 GPT 前 34 扇区。"
+          echo "   route-tool 的分区写入功能请谨慎使用，写错文件可能导致无法启动。"
         } > release.txt
         echo "status=success" >> $GITHUB_OUTPUT
     - name: Upload firmware to release
