@@ -19,51 +19,52 @@ Philips HY3000 局域网共享目录
 EOF
 fi
 
-# Samba：仅监听 LAN，guest 只读，禁止共享根目录 / /overlay / factory / boot
-if [ -f /etc/config/samba ]; then
-	uci -q set 'samba.@samba[0].interface=lan'
-	uci -q set 'samba.@samba[0].workgroup=WORKGROUP'
-	uci -q set 'samba.@samba[0].homes=0'
-	uci -q set 'samba.@samba[0].autoshare=0'
-	uci -q set 'samba.@samba[0].enabled=1'
-	for s in $(uci -q show samba | awk -F'[.=]' '$1=="samba" && $2 ~ /^@sambashare/ {print $2}'); do
-		v=$(uci -q get "samba.$s.name" | tr -d "'")
-		[ "$v" = "HY3000-Share" ] || uci -q delete "samba.$s"
+# Samba4：配置文件为 /etc/config/samba4（UCI 配置名 samba4）；仅监听 LAN，guest 只读，
+# 禁止共享根目录 / /overlay / factory / boot
+if [ -f /etc/config/samba4 ] || [ -d /etc/init.d ]; then
+	uci -q set 'samba4.@samba[0].interface=lan'
+	uci -q set 'samba4.@samba[0].workgroup=WORKGROUP'
+	uci -q set 'samba4.@samba[0].homes=0'
+	uci -q set 'samba4.@samba[0].autoshare=0'
+	uci -q set 'samba4.@samba[0].enabled=1'
+	for s in $(uci -q show samba4 | awk -F'[.=]' '$1=="samba4" && $2 ~ /^@sambashare/ {print $2}'); do
+		v=$(uci -q get "samba4.$s.name" | tr -d "'")
+		[ "$v" = "HY3000-Share" ] || uci -q delete "samba4.$s"
 	done
 	found_share=""
-	for s in $(uci -q show samba | awk -F'[.=]' '$1=="samba" && $2 ~ /^@sambashare/ {print $2}'); do
-		v=$(uci -q get "samba.$s.name" | tr -d "'")
+	for s in $(uci -q show samba4 | awk -F'[.=]' '$1=="samba4" && $2 ~ /^@sambashare/ {print $2}'); do
+		v=$(uci -q get "samba4.$s.name" | tr -d "'")
 		[ "$v" = "HY3000-Share" ] && found_share="$s"
 	done
 	if [ -z "$found_share" ]; then
-		sec=$(uci -q add samba sambashare)
+		sec=$(uci -q add samba4 sambashare)
 	else
 		sec="$found_share"
 	fi
-	uci -q set "samba.$sec.name=HY3000-Share"
-	uci -q set "samba.$sec.path=/mnt/share"
-	uci -q set "samba.$sec.read_only=1"
-	uci -q set "samba.$sec.guest_ok=1"
-	uci -q set "samba.$sec.force_user=root"
-	uci -q set "samba.$sec.browseable=1"
-	uci -q set "samba.$sec.enabled=1"
-	uci commit samba
+	uci -q set "samba4.$sec.name=HY3000-Share"
+	uci -q set "samba4.$sec.path=/mnt/share"
+	uci -q set "samba4.$sec.read_only=1"
+	uci -q set "samba4.$sec.guest_ok=1"
+	uci -q set "samba4.$sec.force_user=root"
+	uci -q set "samba4.$sec.browseable=1"
+	uci -q set "samba4.$sec.enabled=1"
+	uci commit samba4
 	/etc/init.d/samba4 enable 2>/dev/null || true
 fi
 
 # luci-app-commands：一键 CoreMark CPU 跑分
-if [ -f /etc/config/commands ]; then
-	found_cmd=""
-	for c in $(uci -q show commands | awk -F'[.=]' '$1=="commands" && $2 ~ /^@command/ {print $2}'); do
-		v=$(uci -q get "commands.$c.command" | tr -d "'")
-		[ "$v" = "/usr/bin/hy3000-coremark" ] && found_cmd="$c"
-	done
-	if [ -z "$found_cmd" ]; then
-		sec=$(uci -q add commands command)
-		uci -q set "commands.$sec.name=CPU 跑分 (CoreMark)"
-		uci -q set "commands.$sec.command=/usr/bin/hy3000-coremark"
-		uci commit commands
-	fi
+# 不要以 /etc/config/commands 是否存在作为前置判断：首次启动时该文件尚未生成，
+# uci add 会自动创建配置文件并落盘。
+found_cmd=""
+for c in $(uci -q show commands 2>/dev/null | awk -F'[.=]' '$1=="commands" && $2 ~ /^@command/ {print $2}'); do
+	v=$(uci -q get "commands.$c.command" | tr -d "'")
+	[ "$v" = "/usr/bin/hy3000-coremark" ] && found_cmd="$c"
+done
+if [ -z "$found_cmd" ]; then
+	sec=$(uci -q add commands command)
+	uci -q set "commands.$sec.name=CPU 跑分 (CoreMark)"
+	uci -q set "commands.$sec.command=/usr/bin/hy3000-coremark"
+	uci commit commands
 fi
 
 exit 0
