@@ -356,7 +356,9 @@ for f in usr/bin/ppe-traffic \
          www/luci-static/resources/view/ppe-traffic/status.js; do
   [ -f "files/$f" ] || { echo "ERROR: PPE 流量监控缺少 files/$f" >&2; exit 1; }
 done
-for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic; do
+for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
+         etc/uci-defaults/99-wireless-init; do
+  [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
 for f in usr/share/luci/menu.d/luci-app-ppe-traffic.json \

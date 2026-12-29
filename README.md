@@ -531,7 +531,7 @@ OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` �
 
 **刷机前提**：本固件只替换系统（kernel/rootfs 分区），**不含 BL2 / U-Boot / GPT**。机器上需要已刷好适配 HY3000 的 U-Boot 与 GPT 分区表（社区常用 `mt7981_philips_hy3000-fip.bin` + `Philips hy3000-PMBR-gpt.bin`）。在 U-Boot WebUI 刷入该 `.bin`，或已在 OpenWrt 下时用 `sysupgrade -n` 升级。默认 LAN 地址为 `192.168.1.1`（failsafe 地址同步为 `192.168.1.1`）。
 
-**预置无线**：`files/etc/config/wireless` 已内置双频 mac80211 配置（2.4G `OpenWrt` ch6 HE20 / 5G `OpenWrt-5G` ch36 HE80），避免旧配置里的原厂 `mtwifi` 段导致无 Wi-Fi。
+**预置无线**：`files/etc/config/wireless` 已内置双频 mac80211 配置（2.4G `OpenWrt` ch6 HE20 / 5G `OpenWrt-5G` ch36 HE80），避免旧配置里的原厂 `mtwifi` 段导致无 Wi-Fi。固件**不内置任何个人 SSID 或密码**；首次启动时 `99-wireless-init` 会把占位密钥替换为随机 WPA2 密码并打印到串口控制台，刷机后请在 LuCI「网络 → 无线」改成自己的密码。
 
 **附加功能（2026-12-29 新版）**：
 - **Full Cone NAT**：集成 [openwrt-sonic-fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone)（SONiC 内核补丁，无需额外内核模块，支持 per-zone / per-protocol 控制与 LuCI 选项）。首次不保留配置刷机自动打开全局与 wan 区；若 `sysupgrade` 保留了旧配置，需手动执行：
