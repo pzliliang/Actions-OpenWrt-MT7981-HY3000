@@ -1,0 +1,16 @@
+#!/bin/sh
+# HY3000 双频功率解限（路线 1，主线 mt76）：
+# 编译期已覆盖 wireless-regdb 的 CN 规则（2.4G 20→25 dBm、5G 5.2G 23→27 dBm），
+# 这里把 UCI txpower 同步到现存 /etc/config/wireless，确保保留配置升级也生效。
+#
+# 注意：本脚本不触碰 /dev/mmcblk0p3 (factory) 与 EEPROM 0x441/0x445，
+# 目标功率字节需在实机按备份流程单独上调；仅改 UCI 时实际功率仍受 EEPROM 目标值钳制。
+for r in radio0 radio1; do
+	uci -q get "wireless.$r" >/dev/null 2>&1 || continue
+	case "$r" in
+		radio0) uci -q set "wireless.$r.txpower=25" ;;
+		radio1) uci -q set "wireless.$r.txpower=27" ;;
+	esac
+done
+uci -q changes wireless >/dev/null && uci commit wireless
+exit 0
