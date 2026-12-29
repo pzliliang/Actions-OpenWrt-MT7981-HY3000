@@ -9,8 +9,8 @@
 find feeds/luci/collections -name Makefile -exec sed -i 's/luci-theme-bootstrap/luci-theme-vantage/g' {} \;
 # 2. 时区改为中国标准时间（默认 GMT0，不装 zonename 会显示 UTC）
 sed -i "s/timezone='GMT0'/timezone='CST-8'/" package/base-files/files/bin/config_generate
-# 3. 默认局域网地址改 192.168.6.1（config_generate 里 lan 的默认 ipad 是 192.168.1.1）
-sed -i 's/192.168.1.1/192.168.6.1/g' package/base-files/files/bin/config_generate
+# 3. 默认局域网地址保持上游默认 192.168.1.1（不改动 config_generate）
+#    failsafe 预启动地址在 .config 的 CONFIG_TARGET_PREINIT_IP 中同步设为 192.168.1.1
 # 4. IPv4 单栈：让首次生成配置时完全不创建 IPv6 地址段与 wan6
 #    （config_generate 里所有 IPv6 初始化都用 /proc/sys/net/ipv6 做判断，屏蔽掉即可）
 sed -i 's|\[ -e /proc/sys/net/ipv6 \]|[ -e /proc/sys/net/ipv6-disabled ]|g' package/base-files/files/bin/config_generate
@@ -233,5 +233,105 @@ fi
 grep -q 'emmc_do_upgrade "\$1"' "$UPG" || { echo "ERROR: platform.sh 缺少 HY3000 emmc_do_upgrade" >&2; exit 1; }
 bash -n "$UPG" || { echo "ERROR: platform.sh 语法检查失败" >&2; exit 1; }
 echo "HY3000 设备定义、网络与 eMMC 升级路径已注入"
+
+# 10. Full Cone NAT（SONiC fullcone，适配 OpenWrt 25.12 / 内核 6.12 / firewall4）
+#     补丁来源：https://github.com/mufeng05/openwrt-sonic-fullcone
+#     已随本仓库附带在 patches/fullcone/，无需编译期联网 clone。
+#     实现在 nf_nat_core / nft_masq.ko / xt_MASQUERADE.ko 内，无需额外内核模块。
+#     启用需两级开关：defaults.fullcone=1（全局）+ wan zone fullcone=1。
+FC="$BASE/patches/fullcone"
+for f in "$FC"/kernel/*.patch; do
+  cp "$f" target/linux/generic/hack-6.12/
+done
+mkdir -p package/network/utils/iptables/patches \
+         package/libs/libnftnl/patches \
+         package/network/utils/nftables/patches \
+         package/network/config/firewall4/patches \
+         feeds/luci/applications/luci-app-firewall/patches
+cp "$FC"/iptables/*.patch package/network/utils/iptables/patches/
+cp "$FC"/libnftnl/*.patch package/libs/libnftnl/patches/
+cp "$FC"/nftables/*.patch package/network/utils/nftables/patches/
+cp "$FC"/firewall4/*.patch package/network/config/firewall4/patches/
+cp "$FC"/luci/001-add-fullcone-options.patch feeds/luci/applications/luci-app-firewall/patches/
+# libnftnl 补丁改了 src/Makefile.am，必须加 autoreconf（libnftnl 1.3.1 依赖 automake-1.17，构建机没有）
+if ! grep -q '^PKG_FIXUP:=.*autoreconf' package/libs/libnftnl/Makefile; then
+  awk '!ins && /^include \$\(INCLUDE_DIR\)\/package\.mk/ { print "PKG_FIXUP:=autoreconf"; print ""; ins=1 } { print }' \
+    package/libs/libnftnl/Makefile > package/libs/libnftnl/Makefile.tmp \
+    && mv package/libs/libnftnl/Makefile.tmp package/libs/libnftnl/Makefile
+fi
+if [ -f feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po ]; then
+  sed '/^# BEGIN openwrt-sonic-fullcone$/,/^# END openwrt-sonic-fullcone$/d' \
+    feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po \
+    > feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po.tmp \
+    && mv feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po.tmp \
+          feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po
+  cat "$FC/luci/zh_Hans.po" >> feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po
+fi
+grep -q 'fullcone' package/network/config/firewall4/patches/001-sonic-fullcone.patch \
+  || { echo "ERROR: fullcone firewall4 补丁缺失" >&2; exit 1; }
+# 首次刷机（不保留配置）自动打开 fullcone；保留配置升级时不覆盖用户现有配置
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/99-fullcone <<'EOF'
+#!/bin/sh
+. /lib/functions.sh
+enable_wan_fullcone() {
+	local cfg="$1"
+	[ "$(config_get "$cfg" name)" = "wan" ] && uci set "firewall.$cfg.fullcone=1"
+}
+uci set firewall.@defaults[0].fullcone='1'
+config_load firewall
+config_foreach enable_wan_fullcone zone
+uci commit firewall
+exit 0
+EOF
+chmod 755 files/etc/uci-defaults/99-fullcone
+echo "Full Cone NAT（SONiC）内核 / nftables / firewall4 / LuCI 补丁已应用"
+
+# 11. EasyTier 最新版（v2.7.2）：核心二进制 + LuCI 管理面板
+#     EasyTier/luci-app-easytier 的 easytier/Makefile 从官方 Release 下载预编译核心
+#     （easytier-linux-aarch64-v2.7.2.zip），无需在 Actions 里交叉编译 Rust。
+EASYTIER_VER=2.7.2
+if [ -f feeds/easytier/version.mk ]; then
+  sed -i "s/^EASYTIER_VERSION=.*/EASYTIER_VERSION=${EASYTIER_VER}/" feeds/easytier/version.mk
+fi
+if [ -f feeds/easytier/easytier/Makefile ]; then
+  sed -i "s/PKG_VERSION:=\$(or \$(EASYTIER_VERSION),[0-9.]*)/PKG_VERSION:=\$(or \$(EASYTIER_VERSION),${EASYTIER_VER})/" \
+    feeds/easytier/easytier/Makefile
+fi
+grep -q "${EASYTIER_VER}" feeds/easytier/version.mk \
+  || { echo "ERROR: EasyTier 版本未锁定到 ${EASYTIER_VER}，检查 diy-part1.sh 的 feed" >&2; exit 1; }
+echo "EasyTier 已锁定到 ${EASYTIER_VER}"
+
+# 12. LuCI「状态 → 系统」增加 CPU 温度显示
+#     MT7981 主线 6.12 的 mtk-thermal 已在 /sys/class/thermal/thermal_zone0 提供 cpu-thermal，
+#     但官方 LuCI 状态页没有温度字段；通过 rpcd-mod-file 的 fs.read 读取并追加一行。
+STATUS_JS=feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
+if [ -f "$STATUS_JS" ] && ! grep -q 'CPU Temperature' "$STATUS_JS"; then
+  python3 - "$STATUS_JS" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+old1 = "uci.load('system')]);},render:"
+new1 = "uci.load('system'),L.resolveDefault(fs.read('/sys/class/thermal/thermal_zone0/temp'),null)]);},render:"
+old2 = "var table=E('table',{'class':'table'});"
+new2 = "var _t=data[5];var _c=(_t!=null&&!isNaN(parseInt(_t,10)))?(parseInt(_t,10)/1000).toFixed(1)+' \u00b0C':null;if(_c)fields.push(_('CPU Temperature'),_c);var table=E('table',{'class':'table'});"
+if old1 not in s or old2 not in s:
+    sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度显示\n')
+    sys.exit(4)
+open(p, 'w', encoding='utf-8').write(s.replace(old1, new1, 1).replace(old2, new2, 1))
+PY
+  grep -q 'CPU Temperature' "$STATUS_JS" || { echo "ERROR: 温度显示补丁注入失败" >&2; exit 1; }
+  echo "LuCI CPU 温度显示已注入"
+else
+  echo "WARNING: 未找到 $STATUS_JS，CPU 温度显示未注入" >&2
+fi
+
+# 13. 新增功能关键符号校验
+for opt in CONFIG_PACKAGE_easytier CONFIG_PACKAGE_luci-app-easytier \
+           CONFIG_PACKAGE_kmod-tun CONFIG_PACKAGE_rpcd-mod-file; do
+  grep -q "^${opt}=y" .config \
+    || { echo "ERROR: ${opt} 未进入 .config，检查 .config 与 feeds" >&2; exit 1; }
+done
+echo "EasyTier / LuCI / kmod-tun / rpcd-mod-file 选包校验通过"
 
 echo "diy-part2 done."

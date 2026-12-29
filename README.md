@@ -498,7 +498,7 @@ cat /tmp/sysinfo/board_name     # cmcc,rax3000m / qihoo,360t7 / qihoo,360t7-ubi
 | 改源码分支 | 工作流 `env.REPO_BRANCH` |
 | 加代理核心（SS/SSR/Trojan） | `.config` 中打开对应的 `luci-app-passwall2_INCLUDE_*` 开关 |
 | 保留更多旧 Release | 工作流 `keep_latest` |
-| 改 CPU 超频频率 | 工作流 env `CPU_OC_MHZ`（`'1600'` 更稳，`'0'` = 原厂 1.3 GHz） |
+| 改 CPU 超频频率 | 触发工作流时在 `cpu_oc` 选择 1600 / 1700 / 1800 / 1300 MHz（1300 = 原厂不超频；1600 最稳） |
 | 刷超频 BL2 | `tools/flash-bl2.sh /tmp/preloader.bin`，见「CPU 超频到 1.6 GHz」 |
 
 ---
@@ -529,9 +529,23 @@ OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` �
 
 **产物**：`*philips_hy3000*squashfs-sysupgrade.bin`（eMMC 用，不是 `.itb`）。
 
-**刷机前提**：本固件只替换系统（kernel/rootfs 分区），**不含 BL2 / U-Boot / GPT**。机器上需要已刷好适配 HY3000 的 U-Boot 与 GPT 分区表（社区常用 `mt7981_philips_hy3000-fip.bin` + `Philips hy3000-PMBR-gpt.bin`）。在 U-Boot WebUI 刷入该 `.bin`，或已在 OpenWrt 下时用 `sysupgrade -n` 升级。默认 LAN 地址为 `192.168.6.1`。
+**刷机前提**：本固件只替换系统（kernel/rootfs 分区），**不含 BL2 / U-Boot / GPT**。机器上需要已刷好适配 HY3000 的 U-Boot 与 GPT 分区表（社区常用 `mt7981_philips_hy3000-fip.bin` + `Philips hy3000-PMBR-gpt.bin`）。在 U-Boot WebUI 刷入该 `.bin`，或已在 OpenWrt 下时用 `sysupgrade -n` 升级。默认 LAN 地址为 `192.168.1.1`（failsafe 地址同步为 `192.168.1.1`）。
 
-**已知边界**：无线使用主线开源 `mt76` 驱动（非 MTK 闭源 `mt_wifi`），功率/信号表现与 hanwckf 闭源驱动固件不同；本适配尚未经实机验证，首次刷机前请备份 `factory` 分区，并准备 USB-TTL 救砖手段。CPU 超频 BL2 仅面向原仓库三款设备，不提供 HY3000 专用 `preloader.bin`。
+**预置无线**：`files/etc/config/wireless` 已内置双频 mac80211 配置（2.4G `OpenWrt` ch6 HE20 / 5G `OpenWrt-5G` ch36 HE80），避免旧配置里的原厂 `mtwifi` 段导致无 Wi-Fi。
+
+**附加功能（2026-12-29 新版）**：
+- **Full Cone NAT**：集成 [openwrt-sonic-fullcone](https://github.com/mufeng05/openwrt-sonic-fullcone)（SONiC 内核补丁，无需额外内核模块，支持 per-zone / per-protocol 控制与 LuCI 选项）。首次不保留配置刷机自动打开全局与 wan 区；若 `sysupgrade` 保留了旧配置，需手动执行：
+  ```sh
+  uci set firewall.@defaults[0].fullcone='1'
+  uci set firewall.@zone[1].fullcone='1'   # wan 区（按实际索引）
+  uci commit firewall && /etc/init.d/firewall restart
+  ```
+  验证：`nft list ruleset | grep fullcone`。
+- **EasyTier v2.7.2**：集成官方核心（`easytier-core` / `easytier-cli` / `easytier-web`）+ `luci-app-easytier` 面板，可直接在「VPN → EasyTier」配置；`version.mk` 锁定在 v2.7.2。
+- **CPU 温度显示**：主线 6.12 的 `mtk-thermal` 已提供 `/sys/class/thermal/thermal_zone0`，给 LuCI「状态 → 系统」补上 `CPU Temperature` 一行。
+- **CPU 频率选择**：触发构建时在 `cpu_oc` 中选择 1600（默认）/ 1700 / 1800 / 1300 MHz（1300 = 原厂 1.3 GHz）；仅影响 BL2 preloader，不随 sysupgrade 写入。
+
+**已知边界**：无线使用主线开源 `mt76` 驱动（非 MTK 闭源 `mt_wifi`），功率/信号表现与 hanwckf 闭源驱动固件不同；硬件卸载只覆盖有线 WAN→LAN（Wi-Fi 侧 WED 未启用）；首次刷机前请备份 `factory` 分区，并准备 USB-TTL 救砖手段。CPU 超频 BL2 仅面向原仓库三款设备，不提供 HY3000 专用 `preloader.bin`。
 
 ---
 
@@ -541,3 +555,5 @@ OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` �
 - PassWall2 插件：<https://github.com/Openwrt-Passwall/openwrt-passwall2>
 - PassWall2 依赖：<https://github.com/Openwrt-Passwall/openwrt-passwall-packages>
 - Vantage 主题：<https://github.com/anothaDev/luci-theme-vantage>
+- Full Cone NAT（SONiC）：<https://github.com/mufeng05/openwrt-sonic-fullcone>
+- EasyTier LuCI：<https://github.com/EasyTier/luci-app-easytier>

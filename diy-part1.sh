@@ -12,6 +12,9 @@ set -e
 echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main' >>feeds.conf.default
 echo 'src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main' >>feeds.conf.default
 
+# 1b. EasyTier 官方 LuCI 与核心包（版本在 diy-part2.sh 锁定到 v2.7.2）
+echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier.git;main' >>feeds.conf.default
+
 # 2. 引入 Vantage 主题（LuCI 官方源没有这个主题，单独拉源码）
 rm -rf /tmp/vantage-src
 git clone --depth 1 https://github.com/anothaDev/luci-theme-vantage.git /tmp/vantage-src
