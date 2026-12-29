@@ -149,12 +149,23 @@ jobs:
           || { echo "::error::状态页架构 MT7981 补丁未应用"; exit 1; }
         echo "✅ LuCI 状态页 CPU 温度 / 频率与架构 MT7981 已应用"
         echo "==== 本轮新增功能选包检查 ===="
-        for p in luci-app-vantage luci-theme-vantage luci-app-mini-diskmanager luci-app-route-tool \
-                 luci-app-samba4 samba4-server luci-app-access-control coremark; do
+        for p in luci-app-vantage luci-theme-vantage luci-app-diskman luci-compat luci-app-route-tool \
+                 luci-app-samba4 samba4-server luci-app-access-control coremark wireless-regdb; do
           grep -q "^CONFIG_PACKAGE_${p}=y" .config \
             || { echo "::error::${p} 未被解析，检查 .config 与 feeds"; exit 1; }
         done
-        echo "✅ Vantage 1.5.1 仪表盘 / 磁盘管理 / eMMC 工具 / Samba / 时间管控 / CoreMark 已选中"
+        echo "✅ Vantage 1.5.1 / luci-app-diskman / eMMC 工具 / Samba / 时间管控 / CoreMark / wireless-regdb 已选中"
+        REGDB_P=package/firmware/wireless-regdb/patches/001-hy3000-cn-txpower-unlock.patch
+        grep -q '(2400 - 2483.5 @ 40), (25)' "$REGDB_P" \
+          || { echo "::error::wireless-regdb CN 2.4G 功率解限补丁未应用"; exit 1; }
+        grep -q '(5150 - 5250 @ 80), (27)' "$REGDB_P" \
+          || { echo "::error::wireless-regdb CN 5G 功率解限补丁未应用"; exit 1; }
+        echo "✅ wireless-regdb CN 双频解限补丁已应用（2.4G 25 dBm / 5G 5.15-5.35G 27 dBm）"
+        grep -q 'fullcone6' feeds/luci/applications/luci-app-firewall/patches/001-add-fullcone-options.patch \
+          || { echo "::error::Full Cone IPv6 LuCI 选项补丁缺失"; exit 1; }
+        grep -q 'var self = this;' openwrt/files/www/luci-static/resources/view/ppe-traffic/status.js \
+          || { echo "::error::PPE 页面 self 修复缺失"; exit 1; }
+        echo "✅ Full Cone IPv4/IPv6 双栈选项与 PPE 页面 self 修复已应用"
         grep -q '^CONFIG_TARGET_PREINIT_IP="192.168.10.1"' .config \
           || { echo "::error::failsafe 默认地址不是 192.168.10.1"; exit 1; }
         grep -q '192.168.10.1' package/base-files/files/bin/config_generate \
@@ -269,15 +280,23 @@ jobs:
         {
           echo "Philips HY3000 专用固件 · OpenWrt v25.12.7 · MT7981B / eMMC"
           echo
-          echo "本次统一修复与新增："
-          echo "  - 默认 LAN / failsafe 网关：192.168.10.1"
-          echo "  - 修复「状态 → IP 流量监控」页面 TypeError（PPE 硬件流表统计 / 实时速率 / 应用分类）"
-          echo "  - 修复 CPU 温度不显示（rpcd symlink ACL），状态页新增 CPU 频率与架构 MT7981 标识"
-          echo "  - Vantage 主题 + 仪表盘升级到 v1.5.1，修复版本号重复（25.12.6 r33553-be3d18fc70）"
-          echo "  - Full Cone NAT（SONiC，IPv4）、PassWall2（sing-box）、EasyTier v2.7.2"
-          echo "  - 磁盘管理（mini-diskmanager）+ eMMC 分区助手（route-tool）+ Samba 局域网共享（默认 LAN guest 只读）"
-          echo "  - 客户端上网时间管控（luci-app-access-control，按 MAC + 时段）"
-          echo "  - CPU 跑分（官方 CoreMark，服务 → 命令一键运行；结果见 状态 → CPU 跑分与硬件状态）"
+          echo "本轮修复与新增："
+          echo "  - 修复「状态 → IP 流量监控」页面 TypeError（补 var self = this，页面可正常打开）"
+          echo "    注意：主线 6.12 mtk_ppe 未导出逐流 MIB 字节计数，entries 的 packets/bytes 仍为 0，"
+          echo "    因此速率/流量数字暂不可用；真实流量请查看「状态 → 实时流量」或 nlbwmon，"
+          echo "    首包 nDPI 分类 + PPE MIB 聚合待内核 accounting 方案打通后再启用。"
+          echo "  - 修复 CPU 跑分一键命令预置与 Samba4 共享配置（/etc/config/commands、/etc/config/samba4）；"
+          echo "    正确路径为「系统 → 自定义命令」，见「状态 → CPU 跑分与硬件状态」。"
+          echo "  - Full Cone NAT（SONiC）补齐独立 IPv4 / IPv6 开关（全局 fullcone/fullcone6、区域 masq6/fullcone6）"
+          echo "  - 磁盘管理替换为 luci-app-diskman（移除 mini-diskmanager），保留 eMMC 分区助手（route-tool）"
+          echo "  - 2.4G / 5G 功率解限：覆盖 wireless-regdb CN 规则（2.4G 20→25 dBm、5G 5.2G 23→27 dBm），"
+          echo "    UCI txpower 同步提到 25 / 27（保留配置升级亦生效）。"
+          echo "    重要：实际发射功率仍受 EEPROM 目标功率钳制，需实机按备份流程单独上调 factory 0x441 / 0x445"
+          echo "    才能拿满；未按此操作前读数不会超过 EEPROM 标定值。"
+          echo "    合规提醒：中国大陆 2.4G EIRP ≤20 dBm、5.15–5.35 GHz ≤23 dBm（仅限室内）；"
+          echo "    更合规的 5G 增强是把信道切到 5.8G ch149–165（regdb 已允许 33 dBm EIRP）。超限发射请自行评估责任。"
+          echo "  - 沿用：默认 LAN / failsafe 192.168.10.1、CPU 温度/频率与架构 MT7981 显示、Vantage 1.5.1、"
+          echo "    PassWall2（sing-box）、EasyTier v2.7.2、Samba4 局域网共享、时间管控、CoreMark 跑分"
           echo
           echo "固件：仅发布 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar），其他机型已剔除。"
           echo "BL2：不随 Release 发布 preloader.bin；CPU 频率仍由设备现有 BL2/ARMPLL 决定（MT7981 无 cpufreq 动态调频）。"
