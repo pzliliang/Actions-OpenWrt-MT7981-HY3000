@@ -331,13 +331,13 @@ s2, n2 = re.subn(r"(\s*)var\s+table\s*=\s*E\('table',\s*\{\s*'class':\s*'table'\
 if n1 != 1 or n2 != 1:
     sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度/频率显示\n')
     sys.exit(4)
-s3, n3 = re.subn(r"_('Architecture'),\s*boardinfo\.system",
+s3, n3 = re.subn(r"_\('Architecture'\),\s*boardinfo\.system",
                  "_('Architecture'),(boardinfo.system||'')+(boardinfo.board_name==='philips,hy3000'?' (MT7981)':'')",
                  s2, count=1)
 if n3 != 1:
-    sys.stderr.write('WARNING: 10_system.js 未匹配 Architecture 字段，跳过 MT7981 追加\n')
-else:
-    s2 = s3
+    sys.stderr.write('ERROR: 10_system.js 未匹配 Architecture 字段，无法追加 MT7981\n')
+    sys.exit(4)
+s2 = s3
 open(p, 'w', encoding='utf-8').write(s2)
 PY
   grep -q 'CPU Temperature' "$STATUS_JS" || { echo "ERROR: 温度显示补丁注入失败" >&2; exit 1; }
