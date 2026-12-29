@@ -1,49 +1,65 @@
 From: openwrt-sonic-fullcone contributors
 Date: Wed, 9 Apr 2026 00:00:00 +0000
-Subject: [PATCH] luci-app-firewall: add SONiC fullcone NAT options
+Subject: [PATCH] luci-app-firewall: add SONiC fullcone NAT options (IPv4/IPv6)
 
 Add fullcone NAT configuration to the firewall web interface:
 
-  - Global "Fullcone NAT" checkbox in General Settings (global gate)
-  - Per-zone "Fullcone NAT" checkbox in zone General tab
-  - Per-zone "Fullcone protocols" multi-value in zone Advanced tab
+  - Global "Fullcone NAT" and "Fullcone NAT (IPv6)" checkboxes in General Settings
+  - Per-zone "Fullcone NAT", "IPv6 Masquerade" and "Fullcone NAT (IPv6)" checkboxes
+  - Per-zone "Fullcone protocols" and "Fullcone protocols (IPv6)" multi-value
 
-defaults.fullcone is a global gate: when off, all zone-level fullcone
-settings are ignored. When on, each zone must explicitly enable fullcone.
+defaults.fullcone / defaults.fullcone6 are global gates: when off, all zone-level
+fullcone settings for that family are ignored. When on, each zone must explicitly
+enable fullcone in its settings.
 ---
- htdocs/luci-static/resources/view/firewall/zones.js | 30 ++++++++++++++
- 1 file changed, 30 insertions(+)
+ htdocs/luci-static/resources/view/firewall/zones.js | 62 ++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
 
 --- a/htdocs/luci-static/resources/view/firewall/zones.js
 +++ b/htdocs/luci-static/resources/view/firewall/zones.js
-@@ -57,2 +57,8 @@ return view.extend({
+@@ -57,2 +57,14 @@ return view.extend({
  		o = s.option(form.Flag, 'drop_invalid', _('Drop invalid packets'));
 +
 +		o = s.option(form.Flag, 'fullcone', _('Fullcone NAT'),
-+			_('Global gate for SONiC-style fullcone NAT. When enabled, each zone can individually activate fullcone in its settings.'));
++			_('Global gate for SONiC-style fullcone NAT (IPv4). When enabled, each zone can individually activate fullcone in its settings.'));
++		o.default = '0';
++		o.rmempty = true;
++		o.optional = true;
++
++		o = s.option(form.Flag, 'fullcone6', _('Fullcone NAT (IPv6)'),
++			_('Global gate for SONiC-style fullcone NAT (IPv6). Requires IPv6 masquerade on the target zone.'));
 +		o.default = '0';
 +		o.rmempty = true;
 +		o.optional = true;
  
-@@ -179,6 +185,12 @@ return view.extend({
+@@ -179,6 +185,20 @@ return view.extend({
  			return null;
  		};
  
 +		o = s.taboption('general', form.Flag, 'fullcone', _('Fullcone NAT'),
-+			_('Enable fullcone NAT for this zone. Requires the global Fullcone NAT gate to be enabled in General Settings. ' +
++			_('Enable fullcone NAT (IPv4) for this zone. Requires the global Fullcone NAT gate to be enabled in General Settings. ' +
 +			  'Use "Fullcone protocols" in Advanced Settings to restrict scope.'));
 +		o.editable = true;
 +		o.depends('masq', '1');
 +
++		o = s.taboption('general', form.Flag, 'masq6', _('IPv6 Masquerade'),
++			_('Enable IPv6 masquerading for this zone. Required for Fullcone NAT (IPv6).'));
++		o.editable = true;
++
++		o = s.taboption('general', form.Flag, 'fullcone6', _('Fullcone NAT (IPv6)'),
++			_('Enable fullcone NAT (IPv6) for this zone. Requires the global Fullcone NAT (IPv6) gate and IPv6 Masquerade.'));
++		o.editable = true;
++		o.depends('masq6', '1');
++
  		o = s.taboption('general', form.Flag, 'mtu_fix', _('MSS clamping'));
  		o.modalonly = true;
  
-@@ -281,6 +293,24 @@ return view.extend({
+@@ -281,6 +301,42 @@ return view.extend({
  		o.placeholder = '0.0.0.0/0';
  		o.modalonly = true;
  
 +		o = s.taboption('advanced', form.MultiValue, 'fullcone_proto',
-+			_('Fullcone protocols'),
++			_('Fullcone protocols (IPv4)'),
 +			_('Restrict fullcone NAT to these protocols; when empty, all of them use fullcone. ' +
 +			  'Other protocols always use ordinary masquerading. ' +
 +			  'UDP-Lite, SCTP and DCCP also need kernel connection tracking support, which OpenWrt does not enable by default. ' +
@@ -54,6 +70,21 @@ settings are ignored. When on, each zone must explicitly enable fullcone.
 +		o.value('sctp', _('SCTP'));
 +		o.value('dccp', _('DCCP'));
 +		o.depends('fullcone', '1');
++		o.modalonly = true;
++		o.optional = true;
++		o.placeholder = _('All of the above');
++		o.display_size = 5;
++		o.delimiter = ' ';
++
++		o = s.taboption('advanced', form.MultiValue, 'fullcone6_proto',
++			_('Fullcone protocols (IPv6)'),
++			_('Restrict IPv6 fullcone NAT to these protocols; when empty, all of them use fullcone.'));
++		o.value('tcp', _('TCP'));
++		o.value('udp', _('UDP'));
++		o.value('udplite', _('UDP-Lite'));
++		o.value('sctp', _('SCTP'));
++		o.value('dccp', _('DCCP'));
++		o.depends('fullcone6', '1');
 +		o.modalonly = true;
 +		o.optional = true;
 +		o.placeholder = _('All of the above');
