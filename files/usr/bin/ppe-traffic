@@ -1,0 +1,85 @@
+#!/bin/sh
+# PPE hardware flow traffic accounting collector for MediaTek Filogic (MT798x)
+# Reads PPE MIB counters from debugfs so statistics stay accurate with HW offload enabled.
+
+. /lib/functions.sh
+
+STATE_DIR=/etc/ppe-traffic
+OUT=/tmp/ppe_traffic.json
+AWK=/usr/share/ppe-traffic/collect.awk
+APPS=/usr/share/ppe-traffic/apps.map
+
+[ -f /etc/config/ppe_traffic ] && config_load ppe_traffic
+config_get INTERVAL general interval 2
+config_get ENABLED general enabled 1
+
+case "${INTERVAL}" in
+    ''|*[!0-9]*) INTERVAL=2 ;;
+esac
+[ "${INTERVAL}" -ge 1 ] 2>/dev/null || INTERVAL=2
+
+ensure_debugfs() {
+    [ -d /sys/kernel/debug ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
+    [ -f /sys/kernel/debug/ppe0/entries ] || return 1
+    return 0
+}
+
+sample() {
+    mkdir -p "$STATE_DIR" || return 1
+    ensure_debugfs || return 1
+    DATE=$(date +%F)
+    UPDATED=$(date +%s)
+    {
+        echo "===APPS==="
+        cat "$APPS"
+        echo "===PREV==="
+        [ -f "$STATE_DIR/snapshot" ] && cat "$STATE_DIR/snapshot"
+        echo "===CURRENT==="
+        for f in /sys/kernel/debug/ppe*/entries; do
+            [ -f "$f" ] && cat "$f"
+        done
+        echo "===COUNTERS==="
+        [ -f "$STATE_DIR/counters" ] && cat "$STATE_DIR/counters"
+        echo "===DAILY==="
+        [ -f "$STATE_DIR/daily_$DATE" ] && cat "$STATE_DIR/daily_$DATE"
+        echo "===APPC==="
+        [ -f "$STATE_DIR/app_counters" ] && cat "$STATE_DIR/app_counters"
+        echo "===APPD==="
+        [ -f "$STATE_DIR/app_daily_$DATE" ] && cat "$STATE_DIR/app_daily_$DATE"
+        echo "===EMA==="
+        [ -f "$STATE_DIR/ema" ] && cat "$STATE_DIR/ema"
+    } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
+            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -f "$AWK" > "$OUT.tmp" \
+        && mv -f "$OUT.tmp" "$OUT"
+    BASELINE=0
+    find "$STATE_DIR" -name 'daily_*' -mtime +35 -delete 2>/dev/null
+    find "$STATE_DIR" -name 'app_daily_*' -mtime +35 -delete 2>/dev/null
+}
+
+case "${1:-daemon}" in
+    daemon)
+        [ "$ENABLED" = "1" ] || exit 0
+        BASELINE=1
+        while true; do
+            sample
+            sleep "$INTERVAL"
+        done
+        ;;
+    once)
+        BASELINE="${2:-0}"
+        sample
+        cat "$OUT"
+        ;;
+    reset)
+        rm -f "$STATE_DIR/counters" "$STATE_DIR/app_counters" "$STATE_DIR/ema"
+        rm -f "$STATE_DIR"/daily_* "$STATE_DIR"/app_daily_*
+        echo "PPE traffic counters cleared."
+        ;;
+    status)
+        cat "$OUT" 2>/dev/null || echo '{"ok":false}'
+        ;;
+    *)
+        echo "Usage: $0 {daemon|once [baseline]|reset|status}" >&2
+        exit 1
+        ;;
+esac

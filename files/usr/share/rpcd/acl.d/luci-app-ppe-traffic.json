@@ -1,0 +1,13 @@
+{
+	"luci-app-ppe-traffic": {
+		"description": "Grant read access to PPE hardware traffic statistics",
+		"read": {
+			"file": {
+				"/tmp/ppe_traffic.json": [ "read" ]
+			},
+			"ubus": {
+				"file": [ "read" ]
+			}
+		}
+	}
+}

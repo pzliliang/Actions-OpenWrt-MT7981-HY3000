@@ -334,4 +334,31 @@ for opt in CONFIG_PACKAGE_easytier CONFIG_PACKAGE_luci-app-easytier \
 done
 echo "EasyTier / LuCI / kmod-tun / rpcd-mod-file 选包校验通过"
 
+# 14. PPE 硬件加速 IP 流量统计 / 实时流量监控 / 应用分类审计
+#     数据来自 /sys/kernel/debug/ppe0/entries 的硬件 MIB 计数（与 HW Offload / Full Cone 共存），
+#     不依赖 conntrack；LuCI「状态 → IP 流量监控」展示 per-IP 实时速率、日/累计流量和端口级应用审计。
+for f in usr/bin/ppe-traffic \
+         usr/share/ppe-traffic/collect.awk \
+         usr/share/ppe-traffic/apps.map \
+         etc/init.d/ppe-traffic \
+         etc/config/ppe_traffic \
+         etc/uci-defaults/99-ppe-traffic \
+         usr/share/luci/menu.d/luci-app-ppe-traffic.json \
+         usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
+         www/luci-static/resources/view/ppe-traffic/status.js; do
+  [ -f "files/$f" ] || { echo "ERROR: PPE 流量监控缺少 files/$f" >&2; exit 1; }
+done
+for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic; do
+  chmod 755 "files/$f"
+done
+for f in usr/share/luci/menu.d/luci-app-ppe-traffic.json \
+         usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
+         www/luci-static/resources/view/ppe-traffic/status.js; do
+  python3 -c "import json,sys; json.load(open(sys.argv[1],encoding='utf-8'))" "files/$f" 2>/dev/null \
+    || python3 -c "import sys; s=open(sys.argv[1],encoding='utf-8').read(); assert \"'use strict'\" in s" "files/$f" \
+    || { echo "ERROR: $f 语法校验失败" >&2; exit 1; }
+done
+grep -q '^CONFIG_PACKAGE_rpcd-mod-file=y' .config \
+  || { echo "ERROR: rpcd-mod-file 未选中，LuCI 无法读取 PPE 统计 JSON" >&2; exit 1; }
+echo "PPE 硬件加速 IP 流量统计 / 监控 / 应用分类审计已注入"
 echo "diy-part2 done."

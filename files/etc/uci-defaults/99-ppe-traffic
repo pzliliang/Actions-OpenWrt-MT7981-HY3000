@@ -1,0 +1,13 @@
+#!/bin/sh
+# Enable PPE hardware traffic monitor by default on first boot
+[ -f /etc/config/ppe_traffic ] || {
+    mkdir -p /etc/config
+    cat > /etc/config/ppe_traffic <<'EOF'
+
+config ppe_traffic 'general'
+	option enabled '1'
+	option interval '2'
+EOF
+}
+/etc/init.d/ppe-traffic enable
+exit 0
