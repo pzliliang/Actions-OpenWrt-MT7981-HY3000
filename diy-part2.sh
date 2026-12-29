@@ -287,6 +287,9 @@ enable_wan_fullcone() {
 	[ "$(config_get "$cfg" name)" = "wan" ] && uci set "firewall.$cfg.fullcone=1"
 }
 uci set firewall.@defaults[0].fullcone='1'
+# IPv6 单栈未启用，fullcone6 默认关闭；用户可在「网络 → 防火墙」单独勾选
+# 全局 Fullcone NAT (IPv6) 与 wan 区 IPv6 Masquerade / Fullcone NAT (IPv6)
+uci -q set firewall.@defaults[0].fullcone6='0'
 config_load firewall
 config_foreach enable_wan_fullcone zone
 uci commit firewall
@@ -368,6 +371,7 @@ for f in usr/bin/ppe-traffic \
          etc/init.d/ppe-traffic \
          etc/config/ppe_traffic \
          etc/uci-defaults/99-ppe-traffic \
+         etc/uci-defaults/99-hy3000-txpower \
          usr/share/luci/menu.d/luci-app-ppe-traffic.json \
          usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
          www/luci-static/resources/view/ppe-traffic/status.js; do
@@ -375,7 +379,7 @@ for f in usr/bin/ppe-traffic \
 done
 for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
          usr/bin/hy3000-coremark etc/uci-defaults/99-root-no-password \
-         etc/uci-defaults/99-hy3000-share; do
+         etc/uci-defaults/99-hy3000-share etc/uci-defaults/99-hy3000-txpower; do
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
@@ -400,11 +404,30 @@ if [ "$OC_MHZ" -lt 1300 ] || [ "$OC_MHZ" -gt 2000 ]; then OC_MHZ=1300; fi
 echo "$OC_MHZ" > files/etc/hy3000-cpu-oc
 echo "HY3000 BL2 频率基准已写入: ${OC_MHZ} MHz（运行时优先读 cpufreq，缺失时显示该值）"
 
-# 16. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
+# 16. 双频功率解限：给 package/firmware/wireless-regdb 打 db.txt 补丁
+#     wireless-regdb 的 db.txt 在 PKG_BUILD_DIR 中（源码包解压后），不在 feeds/package 目录，
+#     因此必须以 patches/ 形式注入，由 Build/Prepare 自动应用后再用 db2fw.py 生成 regulatory.db。
+#     v25.12.7 使用 wireless-regdb 2026.09.03，CN 规则为：
+#       (2400 - 2483.5 @ 40), (20) / (5150 - 5250 @ 80), (23), NO-OUTDOOR, AUTO-BW
+#       (5250 - 5350 @ 80), (20), NO-OUTDOOR, DFS, AUTO-BW / (5725 - 5850 @ 80), (33)
+#     本补丁把 2.4G 20→25、5.2G 23→27、5.25-5.35G 20→27，保留 5.8G 的 33 dBm 与 DFS/NO-OUTDOOR。
+#     EEPROM 0x441/0x445 目标功率与 99-hy3000-txpower 配合，由实机按备份流程单独上调。
+REGDB_PKG=package/firmware/wireless-regdb
+[ -f "$REGDB_PKG/Makefile" ] \
+  || { echo "ERROR: 找不到 $REGDB_PKG，双频功率解限未应用" >&2; exit 1; }
+mkdir -p "$REGDB_PKG/patches"
+cp "$BASE/patches/regdb/001-hy3000-cn-txpower-unlock.patch" "$REGDB_PKG/patches/"
+grep -q '(2400 - 2483.5 @ 40), (25)' "$REGDB_PKG/patches/001-hy3000-cn-txpower-unlock.patch" \
+  || { echo "ERROR: regdb 补丁缺失" >&2; exit 1; }
+echo "双频功率解限补丁已写入 wireless-regdb/patches（须实机 iw reg get 核对加载生效）"
+
+# 17. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
 for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \
-           CONFIG_PACKAGE_luci-app-mini-diskmanager CONFIG_PACKAGE_luci-app-route-tool \
+           CONFIG_PACKAGE_luci-app-diskman CONFIG_PACKAGE_luci-compat \
+           CONFIG_PACKAGE_luci-app-route-tool \
            CONFIG_PACKAGE_luci-app-samba4 CONFIG_PACKAGE_samba4-server \
-           CONFIG_PACKAGE_luci-app-access-control CONFIG_PACKAGE_coremark; do
+           CONFIG_PACKAGE_luci-app-access-control CONFIG_PACKAGE_coremark \
+           CONFIG_PACKAGE_wireless-regdb; do
   grep -q "^${opt}=y" .config \
     || { echo "ERROR: ${opt} 未进入 .config，检查 .config 与 feeds" >&2; exit 1; }
 done
