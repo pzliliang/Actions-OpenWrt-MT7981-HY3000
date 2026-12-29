@@ -17,10 +17,10 @@ echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier.git;main' >
 
 # 1c. 磁盘管理 / eMMC 分区助手 / 客户端上网时间管控（固定已核实版本）
 echo 'src-git mini_diskmanager https://github.com/4IceG/luci-app-mini-diskmanager.git;main' >>feeds.conf.default
-# rothdren-lion/luci-app-route-tool v0.3.33-1
-echo 'src-git route_tool https://github.com/rothdren-lion/luci-app-route-tool.git;80b5bb63071d74e8cefb33d5e8b911c088151cc3' >>feeds.conf.default
+# rothdren-lion/luci-app-route-tool v0.3.33-1（src-git 仅支持分支或 tag，不支持 commit hash）
+echo 'src-git route_tool https://github.com/rothdren-lion/luci-app-route-tool.git;v0.3.33-1' >>feeds.conf.default
 # securecrt/luci-access-control v0.4.5
-echo 'src-git access_control https://github.com/securecrt/luci-access-control.git;01975d9e1c7f85218809f85627bac5e89f3d9201' >>feeds.conf.default
+echo 'src-git access_control https://github.com/securecrt/luci-access-control.git;v0.4.5' >>feeds.conf.default
 
 # 2. 引入 Vantage 1.5.1 主题 + 仪表盘（LuCI 官方源没有这两个包，单独拉源码）
 rm -rf /tmp/vantage-src
