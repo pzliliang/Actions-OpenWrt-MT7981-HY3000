@@ -7,9 +7,9 @@
  * so we can safely scale the CPU clock between 650 MHz and 1300 MHz using
  * standard cpufreq governors (ondemand / schedutil / conservative).
  *
- * Default governor is "performance" (1300 MHz) so flashing this kernel does
- * not change frequency until the user explicitly enables dynamic scaling:
- *   echo ondemand > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+ * Default governor is "ondemand" (max 1300 MHz), scaling with CPU load.
+ * Use "performance" to lock at 1300 MHz:
+ *   echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
  */
 #include <linux/clk.h>
 #include <linux/cpufreq.h>
@@ -64,20 +64,29 @@ static struct cpufreq_driver mt7981_cpufreq_driver = {
 static int __init mt7981_cpufreq_module_init(void)
 {
 	struct device_node *np;
+	int ret;
 
-	if (!of_machine_is_compatible("mediatek,mt7981b"))
+	if (!of_machine_is_compatible("mediatek,mt7981")) {
+		pr_err("mt7981-cpufreq: incompatible machine\n");
 		return -ENODEV;
+	}
 
 	np = of_find_compatible_node(NULL, NULL, "mediatek,mt7981-apmixedsys");
-	if (!np)
+	if (!np) {
+		pr_err("mt7981-cpufreq: apmixedsys node not found\n");
 		return -ENODEV;
+	}
 
 	armpll_clk = of_clk_get(np, CLK_APMIXED_ARMPLL);
 	of_node_put(np);
-	if (IS_ERR(armpll_clk))
+	if (IS_ERR(armpll_clk)) {
+		pr_err("mt7981-cpufreq: armpll clk not found (%ld)\n", PTR_ERR(armpll_clk));
 		return PTR_ERR(armpll_clk);
+	}
 
-	return cpufreq_register_driver(&mt7981_cpufreq_driver);
+	ret = cpufreq_register_driver(&mt7981_cpufreq_driver);
+	pr_info("mt7981-cpufreq: registered (max 1300 MHz, ret=%d)\n", ret);
+	return ret;
 }
 
 static void __exit mt7981_cpufreq_module_exit(void)
