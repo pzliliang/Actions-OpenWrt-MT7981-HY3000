@@ -461,6 +461,10 @@ KPATCH="$KPATCH_DIR/999-mt7981-cpufreq.patch"
   || { echo "ERROR: 仓库缺少 $BASE/patches/kernel/999-mt7981-cpufreq.patch" >&2; exit 1; }
 mkdir -p "$KPATCH_DIR"
 cp "$BASE/patches/kernel/999-mt7981-cpufreq.patch" "$KPATCH"
+# OpenWrt 顶层 Kconfig 只从 target/linux/mediatek/filogic/config-6.12 读取内核符号，
+# 新增的 MT7981_CPUFREQ 必须写进该文件，否则 make defconfig 会把 .config 里的符号清掉
+KCFG="target/linux/mediatek/filogic/config-6.12"
+grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" || echo 'CONFIG_MT7981_CPUFREQ=y' >> "$KCFG"
 grep -q 'CONFIG_MT7981_CPUFREQ=y' .config \
   || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未选中" >&2; exit 1; }
 echo "MT7981 cpufreq 内核补丁已注入（默认 performance 1300 MHz，ondemand/schedutil 可选）"
