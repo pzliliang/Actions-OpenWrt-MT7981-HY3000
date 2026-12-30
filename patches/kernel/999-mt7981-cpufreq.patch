@@ -67,7 +67,7 @@
 +{
 +	struct device_node *np;
 +
-+	if (!of_machine_is_compatible("mediatek,mt7981b"))
++	if (!of_machine_is_compatible("mediatek,mt7981"))
 +		return -ENODEV;
 +
 +	np = of_find_compatible_node(NULL, NULL, "mediatek,mt7981-apmixedsys");
