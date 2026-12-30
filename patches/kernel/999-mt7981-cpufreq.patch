@@ -1,0 +1,116 @@
+--- /dev/null
++++ b/drivers/cpufreq/mt7981-cpufreq.c
+@@ -0,0 +1,93 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MediaTek MT7981 CPUFreq driver
++ *
++ * MT7981 has no DVFS regulator: CPU core voltage is fixed by the board PMIC.
++ * The armpll clock (clk-mt7981-apmixed.c) exposes mtk_pll_ops with set_rate,
++ * so we can safely scale the CPU clock between 650 MHz and 1300 MHz using
++ * standard cpufreq governors (ondemand / schedutil / conservative).
++ *
++ * Default governor is "performance" (1300 MHz) so flashing this kernel does
++ * not change frequency until the user explicitly enables dynamic scaling:
++ *   echo ondemand > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
++ */
++#include <linux/clk.h>
++#include <linux/cpufreq.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_clk.h>
++#include <linux/platform_device.h>
++
++#define MT7981_CPUFREQ_MAX_KHZ	1300000
++
++static struct clk *armpll_clk;
++
++static struct cpufreq_frequency_table mt7981_freq_table[] = {
++	{ .driver_data = 0, .frequency = 1300000 },
++	{ .driver_data = 0, .frequency = 975000 },
++	{ .driver_data = 0, .frequency = 650000 },
++	{ .driver_data = 0, .frequency = CPUFREQ_TABLE_END },
++};
++
++static int mt7981_cpufreq_target(struct cpufreq_policy *policy, unsigned int index)
++{
++	unsigned long rate = (unsigned long)policy->freq_table[index].frequency * 1000UL;
++
++	return clk_set_rate(armpll_clk, rate);
++}
++
++static unsigned int mt7981_cpufreq_get(unsigned int cpu)
++{
++	if (!armpll_clk)
++		return MT7981_CPUFREQ_MAX_KHZ;
++	return clk_get_rate(armpll_clk) / 1000;
++}
++
++static int mt7981_cpufreq_init(struct cpufreq_policy *policy)
++{
++	/* policy->clk 不交给 cpufreq core 管理，避免退出时重复 clk_put */
++	cpumask_copy(policy->cpus, cpu_possible_mask);
++	cpufreq_generic_init(policy, mt7981_freq_table, 0);
++	return 0;
++}
++
++static struct cpufreq_driver mt7981_cpufreq_driver = {
++	.name		= "mt7981-cpufreq",
++	.init		= mt7981_cpufreq_init,
++	.target_index	= mt7981_cpufreq_target,
++	.get		= mt7981_cpufreq_get,
++	.verify		= cpufreq_generic_frequency_table_verify,
++	.attr		= cpufreq_generic_attr,
++};
++
++static int __init mt7981_cpufreq_module_init(void)
++{
++	struct device_node *np;
++
++	if (!of_machine_is_compatible("mediatek,mt7981b"))
++		return -ENODEV;
++
++	np = of_find_compatible_node(NULL, NULL, "mediatek,mt7981-apmixedsys");
++	if (!np)
++		return -ENODEV;
++
++	armpll_clk = of_clk_get(np, 0) /* CLK_APMIXED_ARMPLL */;
++	of_node_put(np);
++	if (IS_ERR(armpll_clk))
++		return PTR_ERR(armpll_clk);
++
++	return cpufreq_register_driver(&mt7981_cpufreq_driver);
++}
++
++static void __exit mt7981_cpufreq_module_exit(void)
++{
++	cpufreq_unregister_driver(&mt7981_cpufreq_driver);
++	clk_put(armpll_clk);
++}
++
++module_init(mt7981_cpufreq_module_init);
++module_exit(mt7981_cpufreq_module_exit);
++
++MODULE_AUTHOR("WorkBuddy");
++MODULE_DESCRIPTION("MediaTek MT7981 CPUFreq driver (armpll, 650-1300 MHz)");
++MODULE_LICENSE("GPL");
+--- a/drivers/cpufreq/Kconfig.arm
++++ b/drivers/cpufreq/Kconfig.arm
+@@ -270,3 +270,10 @@
+ 	  This add the CPUFreq driver support for Intel PXA2xx SOCs.
+ 
+ 	  If in doubt, say N.
++
++config MT7981_CPUFREQ
++	tristate "MediaTek MT7981 CPUFreq driver"
++	depends on CPU_FREQ && ARCH_MEDIATEK
++	help
++	  Load-based CPU frequency scaling on MediaTek MT7981 via armpll
++	  (650/975/1300 MHz). Default governor is performance (1300 MHz).
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -107,3 +107,4 @@
+ obj-$(CONFIG_SH_CPU_FREQ)		+= sh-cpufreq.o
+ obj-$(CONFIG_SPARC_US2E_CPUFREQ)	+= sparc-us2e-cpufreq.o
+ obj-$(CONFIG_SPARC_US3_CPUFREQ)		+= sparc-us3-cpufreq.o
++obj-$(CONFIG_MT7981_CPUFREQ)		+= mt7981-cpufreq.o
