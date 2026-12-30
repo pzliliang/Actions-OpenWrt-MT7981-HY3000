@@ -30,8 +30,8 @@ env:
   CLEAN_WORKFLOW_RUNS: 'false'
   TZ: Asia/Shanghai
   # CPU 频率（MHz）：固定原厂 1300 上限，不再提供 BL2 超频选项（1.6G BL2 已证实变砖）。
-  # 新增 MT7981 cpufreq 驱动（650/975/1300 MHz），默认 performance 固定在 1300 MHz；
-  # 实机切换 ondemand/schedutil 后按负载自动调频，上限仍为 1300 MHz。
+  # 新增 MT7981 cpufreq 驱动（650/975/1300 MHz），默认 ondemand 按负载自动调频，上限 1300 MHz；
+  # 实机可切换 performance 固定 1300 MHz 或 schedutil/conservative。
   CPU_OC_MHZ: ${{ inputs.cpu_oc || '1300' }}
 jobs:
   build:
@@ -113,7 +113,7 @@ jobs:
         KCFG="target/linux/mediatek/filogic/config-6.12"
         grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
           || { echo "::error::MT7981 cpufreq 驱动未选中，动态调频不可用"; exit 1; }
-        grep -q '^obj-y.*mt7981-cpufreq.o' target/linux/mediatek/patches-6.12/999-mt7981-cpufreq.patch \
+        grep -q '^+obj-y.*mt7981-cpufreq.o' target/linux/mediatek/patches-6.12/999-mt7981-cpufreq.patch \
           || { echo "::error::MT7981 cpufreq 内核补丁未强制编入"; exit 1; }
         grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' "$KCFG" \
           || echo "::warning::ondemand 默认 governor 未选中"
@@ -314,7 +314,7 @@ jobs:
           echo "    PassWall2（sing-box）、EasyTier v2.7.2、Samba4 局域网共享、时间管控、CoreMark 跑分"
           echo
           echo "固件：仅发布 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar），其他机型已剔除。"
-          echo "BL2：不随 Release 发布 preloader.bin；CPU 频率仍由设备现有 BL2/ARMPLL 决定（MT7981 无 cpufreq 动态调频）。"
+          echo "BL2：不随 Release 发布 preloader.bin，保持原厂 1.3 GHz；内核新增 MT7981 cpufreq 驱动（650/975/1300 MHz，默认 ondemand 按负载自动调频，上限 1300 MHz）。"
           echo
           echo "⚠️ 安全提醒（按需求设置的保守/开放默认）：Wi-Fi 双频均为开放网络 SSID 'Openwrt'、无密码，"
           echo "   root 默认空密码。任何能连入该 Wi-Fi 的设备都可直接以 root 登录路由器并访问局域网共享。"
@@ -322,10 +322,10 @@ jobs:
           echo
           echo "⚠️ 若 sysupgrade 保留了旧配置，Full Cone NAT 需在 LuCI 防火墙页面勾选全局与 wan 区，或执行："
           echo "   uci set firewall.@defaults[0].fullcone='1'"
-          echo "   uci set firewall.@defaults[0].fullcone6='1'"
+          echo "   uci set firewall.@defaults[0].fullcone6='0'"
           echo "   uci set firewall.@zone[1].fullcone='1'     # wan 区（按实际索引）"
           echo "   uci set firewall.@zone[1].masq6='1'"
-          echo "   uci set firewall.@zone[1].fullcone6='1'"
+          echo "   uci set firewall.@zone[1].fullcone6='0'"
           echo "   uci commit firewall && /etc/init.d/firewall restart"
           echo
           echo "⚠️ 磁盘操作风险：严禁删除或格式化 mmcblk0boot0/1、/dev/mmcblk0p3 (factory) 与 GPT 前 34 扇区。"
