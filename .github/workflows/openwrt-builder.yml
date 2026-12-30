@@ -113,6 +113,8 @@ jobs:
         KCFG="target/linux/mediatek/filogic/config-6.12"
         grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
           || { echo "::error::MT7981 cpufreq 驱动未选中，动态调频不可用"; exit 1; }
+        grep -q '^obj-y.*mt7981-cpufreq.o' target/linux/mediatek/patches-6.12/999-mt7981-cpufreq.patch \
+          || { echo "::error::MT7981 cpufreq 内核补丁未强制编入"; exit 1; }
         grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' "$KCFG" \
           || echo "::warning::ondemand 默认 governor 未选中"
         grep -q '^CONFIG_CPU_FREQ_GOV_ONDEMAND=y' "$KCFG" \

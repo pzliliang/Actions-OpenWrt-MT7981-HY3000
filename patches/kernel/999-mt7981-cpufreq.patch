@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/drivers/cpufreq/mt7981-cpufreq.c
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,103 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * MediaTek MT7981 CPUFreq driver
@@ -20,6 +20,7 @@
 +#include <linux/of.h>
 +#include <linux/of_clk.h>
 +#include <linux/platform_device.h>
++#include <dt-bindings/clock/mediatek,mt7981-clk.h>
 +
 +#define MT7981_CPUFREQ_MAX_KHZ	1300000
 +
@@ -66,20 +67,29 @@
 +static int __init mt7981_cpufreq_module_init(void)
 +{
 +	struct device_node *np;
++	int ret;
 +
-+	if (!of_machine_is_compatible("mediatek,mt7981"))
++	if (!of_machine_is_compatible("mediatek,mt7981")) {
++		pr_err("mt7981-cpufreq: incompatible machine\n");
 +		return -ENODEV;
++	}
 +
 +	np = of_find_compatible_node(NULL, NULL, "mediatek,mt7981-apmixedsys");
-+	if (!np)
++	if (!np) {
++		pr_err("mt7981-cpufreq: apmixedsys node not found\n");
 +		return -ENODEV;
++	}
 +
-+	armpll_clk = of_clk_get(np, 0) /* CLK_APMIXED_ARMPLL */;
++	armpll_clk = of_clk_get(np, CLK_APMIXED_ARMPLL);
 +	of_node_put(np);
-+	if (IS_ERR(armpll_clk))
++	if (IS_ERR(armpll_clk)) {
++		pr_err("mt7981-cpufreq: armpll clk not found (%ld)\n", PTR_ERR(armpll_clk));
 +		return PTR_ERR(armpll_clk);
++	}
 +
-+	return cpufreq_register_driver(&mt7981_cpufreq_driver);
++	ret = cpufreq_register_driver(&mt7981_cpufreq_driver);
++	pr_info("mt7981-cpufreq: registered (max 1300 MHz, ret=%d)\n", ret);
++	return ret;
 +}
 +
 +static void __exit mt7981_cpufreq_module_exit(void)
@@ -109,8 +119,11 @@
 +	  (650/975/1300 MHz). Default governor is ondemand (max 1300 MHz).
 --- a/drivers/cpufreq/Makefile
 +++ b/drivers/cpufreq/Makefile
-@@ -107,3 +107,4 @@
+@@ -106,4 +106,7 @@
+ obj-$(CONFIG_LOONGSON3_CPUFREQ)		+= loongson3_cpufreq.o
  obj-$(CONFIG_SH_CPU_FREQ)		+= sh-cpufreq.o
  obj-$(CONFIG_SPARC_US2E_CPUFREQ)	+= sparc-us2e-cpufreq.o
++ifeq ($(CONFIG_ARCH_MEDIATEK),y)
++obj-y				+= mt7981-cpufreq.o
++endif
  obj-$(CONFIG_SPARC_US3_CPUFREQ)		+= sparc-us3-cpufreq.o
-+obj-$(CONFIG_MT7981_CPUFREQ)		+= mt7981-cpufreq.o
