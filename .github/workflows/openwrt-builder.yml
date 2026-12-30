@@ -108,9 +108,14 @@ jobs:
         grep -q '^CONFIG_PACKAGE_xray-core=y' .config && { echo "::error::xray-core 不应被选中（只用 sing-box 内核）"; exit 1; }
         echo "✅ PassWall2（luci-app-passwall2 + sing-box）已选中"
         grep -q '^CONFIG_PACKAGE_luci-theme-vantage=y' .config || echo "::warning::Vantage 主题未选中，请检查 diy-part1.sh"
-        grep -q '^CONFIG_MT7981_CPUFREQ=y' .config \
+        # 内核符号由 target/linux/mediatek/filogic/config-6.12 提供，make defconfig 会清掉
+        # .config 中的内核符号，因此必须校验内核配置文件而非 .config
+        KCFG="target/linux/mediatek/filogic/config-6.12"
+        grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
           || { echo "::error::MT7981 cpufreq 驱动未选中，动态调频不可用"; exit 1; }
-        grep -q '^CONFIG_CPU_FREQ_GOV_ONDEMAND=y' .config \
+        grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' "$KCFG" \
+          || echo "::warning::ondemand 默认 governor 未选中"
+        grep -q '^CONFIG_CPU_FREQ_GOV_ONDEMAND=y' "$KCFG" \
           || echo "::warning::ondemand governor 未选中"
         echo "==== 家庭场景插件检查 ===="
         # 包名写错时 make defconfig 会静默丢弃该符号且不报错，这里硬拦，避免编出缺插件的固件

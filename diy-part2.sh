@@ -449,9 +449,8 @@ echo "双频功率解限补丁已写入 wireless-regdb/patches（须实机 iw re
 
 # 16b. MT7981 按负载自动调频：主线 6.12 无 MT7981 cpufreq 驱动，但 armpll 的
 #      mtk_pll_ops 已实现 set_rate。注入专用驱动（650/975/1300 MHz，上限 1300），
-#      默认 performance  governor 固定在 1300 MHz，不刷入即改变频率；
-#      实机执行 `echo ondemand > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor`
-#      才启用按负载自动调频（也可选 schedutil / conservative）。
+#      默认 ondemand governor，开机即按负载自动调频；也可手动切 performance
+#      固定 1300 MHz 或 schedutil / conservative。
 #     注意：diy-part2.sh 在 make defconfig 前执行，此时内核源码尚未解压，
 #      因此必须以 target/linux/mediatek/patches-6.12/ 补丁形式注入，由构建系统在
 #      内核解压后自动应用（补丁已在 Linux 6.12 原文件上干跑校验通过）。
@@ -461,13 +460,18 @@ KPATCH="$KPATCH_DIR/999-mt7981-cpufreq.patch"
   || { echo "ERROR: 仓库缺少 $BASE/patches/kernel/999-mt7981-cpufreq.patch" >&2; exit 1; }
 mkdir -p "$KPATCH_DIR"
 cp "$BASE/patches/kernel/999-mt7981-cpufreq.patch" "$KPATCH"
-# OpenWrt 顶层 Kconfig 只从 target/linux/mediatek/filogic/config-6.12 读取内核符号，
-# 新增的 MT7981_CPUFREQ 必须写进该文件，否则 make defconfig 会把 .config 里的符号清掉
+# OpenWrt 的 make defconfig 只解析顶层 Kconfig，内核符号来自
+# target/linux/mediatek/filogic/config-6.12：驱动与默认 governor 必须写进该文件，
+# .config 中的内核符号会在 defconfig 时被清掉，不能作为校验依据。
 KCFG="target/linux/mediatek/filogic/config-6.12"
 grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" || echo 'CONFIG_MT7981_CPUFREQ=y' >> "$KCFG"
-grep -q 'CONFIG_MT7981_CPUFREQ=y' .config \
-  || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未选中" >&2; exit 1; }
-echo "MT7981 cpufreq 内核补丁已注入（默认 performance 1300 MHz，ondemand/schedutil 可选）"
+sed -i 's/^# CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set$/CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y/' "$KCFG"
+sed -i 's/^CONFIG_CPU_FREQ_DEFAULT_GOV_USERSPACE=y$/# CONFIG_CPU_FREQ_DEFAULT_GOV_USERSPACE is not set/' "$KCFG"
+grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' "$KCFG" \
+  || echo 'CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' >> "$KCFG"
+grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
+  || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未写入 $KCFG" >&2; exit 1; }
+echo "MT7981 cpufreq 内核补丁已注入（默认 ondemand 自动调频，上限 1300 MHz）"
 
 # 17. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
 for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \

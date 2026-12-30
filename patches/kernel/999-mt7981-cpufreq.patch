@@ -10,9 +10,9 @@
 + * so we can safely scale the CPU clock between 650 MHz and 1300 MHz using
 + * standard cpufreq governors (ondemand / schedutil / conservative).
 + *
-+ * Default governor is "performance" (1300 MHz) so flashing this kernel does
-+ * not change frequency until the user explicitly enables dynamic scaling:
-+ *   echo ondemand > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
++ * Default governor is "ondemand" (max 1300 MHz), scaling with CPU load.
++ * Use "performance" to lock at 1300 MHz:
++ *   echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
 + */
 +#include <linux/clk.h>
 +#include <linux/cpufreq.h>
@@ -106,7 +106,7 @@
 +	depends on CPU_FREQ && ARCH_MEDIATEK
 +	help
 +	  Load-based CPU frequency scaling on MediaTek MT7981 via armpll
-+	  (650/975/1300 MHz). Default governor is performance (1300 MHz).
++	  (650/975/1300 MHz). Default governor is ondemand (max 1300 MHz).
 --- a/drivers/cpufreq/Makefile
 +++ b/drivers/cpufreq/Makefile
 @@ -107,3 +107,4 @@
