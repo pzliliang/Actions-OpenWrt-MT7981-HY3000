@@ -7,5 +7,8 @@ START=99
 start() {
 	[ -x /usr/bin/hy3000-coremark ] || return 0
 	[ -f /tmp/hy3000_coremark.json ] && return 0
-	( /usr/bin/hy3000-coremark --auto >/dev/null 2>&1 ) &
+	# 开机初期系统时钟/clocksource 可能尚未稳定，CoreMark 会测出假的超长耗时
+	# （实测开机即跑得到 10.97 分 / 10938 秒，正常应为 ~8400 分 / 14 秒）。
+	# 延迟 60 秒再跑，避免把异常分数写进 /tmp/hy3000_coremark.json。
+	( sleep 60; /usr/bin/hy3000-coremark --auto >/dev/null 2>&1 ) &
 }
