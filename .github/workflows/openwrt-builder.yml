@@ -29,8 +29,9 @@ env:
   UPLOAD_RELEASE: true
   CLEAN_WORKFLOW_RUNS: 'false'
   TZ: Asia/Shanghai
-  # CPU 频率（MHz）：固定原厂 1300，不再提供 BL2 超频选项（1.6G BL2 已证实变砖）。
-  # sysupgrade 不改动 BL2，CPU 频率仍由设备现有原厂 BL2/ARMPLL 决定。
+  # CPU 频率（MHz）：固定原厂 1300 上限，不再提供 BL2 超频选项（1.6G BL2 已证实变砖）。
+  # 新增 MT7981 cpufreq 驱动（650/975/1300 MHz），默认 performance 固定在 1300 MHz；
+  # 实机切换 ondemand/schedutil 后按负载自动调频，上限仍为 1300 MHz。
   CPU_OC_MHZ: ${{ inputs.cpu_oc || '1300' }}
 jobs:
   build:
@@ -107,6 +108,10 @@ jobs:
         grep -q '^CONFIG_PACKAGE_xray-core=y' .config && { echo "::error::xray-core 不应被选中（只用 sing-box 内核）"; exit 1; }
         echo "✅ PassWall2（luci-app-passwall2 + sing-box）已选中"
         grep -q '^CONFIG_PACKAGE_luci-theme-vantage=y' .config || echo "::warning::Vantage 主题未选中，请检查 diy-part1.sh"
+        grep -q '^CONFIG_MT7981_CPUFREQ=y' .config \
+          || { echo "::error::MT7981 cpufreq 驱动未选中，动态调频不可用"; exit 1; }
+        grep -q '^CONFIG_CPU_FREQ_GOV_ONDEMAND=y' .config \
+          || echo "::warning::ondemand governor 未选中"
         echo "==== 家庭场景插件检查 ===="
         # 包名写错时 make defconfig 会静默丢弃该符号且不报错，这里硬拦，避免编出缺插件的固件
         missing=""
