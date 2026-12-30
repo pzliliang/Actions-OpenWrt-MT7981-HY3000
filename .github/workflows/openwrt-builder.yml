@@ -163,9 +163,15 @@ jobs:
         echo "✅ wireless-regdb CN 双频解限补丁已应用（2.4G 25 dBm / 5G 5.15-5.35G 27 dBm）"
         grep -q 'fullcone6' feeds/luci/applications/luci-app-firewall/patches/001-add-fullcone-options.patch \
           || { echo "::error::Full Cone IPv6 LuCI 选项补丁缺失"; exit 1; }
+        grep -q 'zone.fullcone6 = !!(this.state.defaults.fullcone6' package/network/config/firewall4/patches/001-sonic-fullcone.patch \
+          || { echo "::error::Full Cone IPv6 独立 fw4 开关补丁缺失"; exit 1; }
         grep -q 'var self = this;' files/www/luci-static/resources/view/ppe-traffic/status.js \
           || { echo "::error::PPE 页面 self 修复缺失"; exit 1; }
-        echo "✅ Full Cone IPv4/IPv6 双栈选项与 PPE 页面 self 修复已应用"
+        grep -q 'admin/system/commands' files/usr/share/luci/menu.d/luci-app-hy3000-commands-alias.json \
+          || { echo "::error::命令页旧 URL 别名缺失"; exit 1; }
+        grep -q 'uci -q add luci command' files/etc/uci-defaults/99-hy3000-share \
+          || { echo "::error::CoreMark 命令未写入 /etc/config/luci"; exit 1; }
+        echo "✅ Full Cone IPv4/IPv6 独立开关 / PPE 页面 / 命令页别名与 CoreMark 预置已应用"
         grep -q '^CONFIG_TARGET_PREINIT_IP="192.168.10.1"' .config \
           || { echo "::error::failsafe 默认地址不是 192.168.10.1"; exit 1; }
         grep -q '192.168.10.1' package/base-files/files/bin/config_generate \
@@ -285,14 +291,14 @@ jobs:
           echo "    注意：主线 6.12 mtk_ppe 未导出逐流 MIB 字节计数，entries 的 packets/bytes 仍为 0，"
           echo "    因此速率/流量数字暂不可用；真实流量请查看「状态 → 实时流量」或 nlbwmon，"
           echo "    首包 nDPI 分类 + PPE MIB 聚合待内核 accounting 方案打通后再启用。"
-          echo "  - 修复 CPU 跑分一键命令预置与 Samba4 共享配置（/etc/config/commands、/etc/config/samba4）；"
-          echo "    正确路径为「系统 → 自定义命令」，见「状态 → CPU 跑分与硬件状态」。"
-          echo "  - Full Cone NAT（SONiC）补齐独立 IPv4 / IPv6 开关（全局 fullcone/fullcone6、区域 masq6/fullcone6）"
+          echo "  - 修复 CPU 跑分一键命令预置与 Samba4 共享配置（命令写入 /etc/config/luci 的 command 段、/etc/config/samba4）；"
+          echo "    兼容旧地址 /admin/services/commands 别名跳转到「系统 → 自定义命令」，见「状态 → CPU 跑分与硬件状态」。"
+          echo "  - Full Cone NAT（SONiC）补齐真正独立的 IPv4 / IPv6 开关（fw4 全局 fullcone/fullcone6 + wan 区 fullcone/fullcone6/masq6）"
+          echo "  - 刷新注入 LuCI 静态 JS 的 mtime，避免浏览器沿用旧缓存导致 Full Cone 选项不显示 / PPE 页面报旧错"
           echo "  - 磁盘管理替换为 luci-app-diskman（移除 mini-diskmanager），保留 eMMC 分区助手（route-tool）"
           echo "  - 2.4G / 5G 功率解限：覆盖 wireless-regdb CN 规则（2.4G 20→25 dBm、5G 5.2G 23→27 dBm），"
           echo "    UCI txpower 同步提到 25 / 27（保留配置升级亦生效）。"
-          echo "    重要：实际发射功率仍受 EEPROM 目标功率钳制，需实机按备份流程单独上调 factory 0x441 / 0x445"
-          echo "    才能拿满；未按此操作前读数不会超过 EEPROM 标定值。"
+          echo "    实机 A/B 已证原厂 EEPROM 目标功率上限充足，无需修改 /dev/mmcblk0p3。"
           echo "    合规提醒：中国大陆 2.4G EIRP ≤20 dBm、5.15–5.35 GHz ≤23 dBm（仅限室内）；"
           echo "    更合规的 5G 增强是把信道切到 5.8G ch149–165（regdb 已允许 33 dBm EIRP）。超限发射请自行评估责任。"
           echo "  - 沿用：默认 LAN / failsafe 192.168.10.1、CPU 温度/频率与架构 MT7981 显示、Vantage 1.5.1、"
@@ -307,7 +313,10 @@ jobs:
           echo
           echo "⚠️ 若 sysupgrade 保留了旧配置，Full Cone NAT 需在 LuCI 防火墙页面勾选全局与 wan 区，或执行："
           echo "   uci set firewall.@defaults[0].fullcone='1'"
-          echo "   uci set firewall.@zone[1].fullcone='1'   # wan 区（按实际索引）"
+          echo "   uci set firewall.@defaults[0].fullcone6='1'"
+          echo "   uci set firewall.@zone[1].fullcone='1'     # wan 区（按实际索引）"
+          echo "   uci set firewall.@zone[1].masq6='1'"
+          echo "   uci set firewall.@zone[1].fullcone6='1'"
           echo "   uci commit firewall && /etc/init.d/firewall restart"
           echo
           echo "⚠️ 磁盘操作风险：严禁删除或格式化 mmcblk0boot0/1、/dev/mmcblk0p3 (factory) 与 GPT 前 34 扇区。"
