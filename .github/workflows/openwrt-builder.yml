@@ -8,14 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       cpu_oc:
-        description: 'CPU 频率（BL2 超频，MHz；1300 = 原厂不超频）'
+        description: 'CPU 频率（MHz；1300 = 原厂不超频，已禁用 BL2 超频选项）'
         required: true
-        default: '1600'
+        default: '1300'
         type: choice
         options:
-          - '1600'
-          - '1700'
-          - '1800'
           - '1300'
 permissions:
   contents: write
@@ -32,9 +29,9 @@ env:
   UPLOAD_RELEASE: true
   CLEAN_WORKFLOW_RUNS: 'false'
   TZ: Asia/Shanghai
-  # CPU 超频（MHz）：由 workflow_dispatch 的 cpu_oc 选择，默认 1600（1.6GHz，最稳）。
-  # 选 1300 = 保持原厂 1.3GHz。只影响 preloader.bin（BL2），sysupgrade 不受影响；刷写步骤见 README。
-  CPU_OC_MHZ: ${{ inputs.cpu_oc || '1600' }}
+  # CPU 频率（MHz）：固定原厂 1300，不再提供 BL2 超频选项（1.6G BL2 已证实变砖）。
+  # sysupgrade 不改动 BL2，CPU 频率仍由设备现有原厂 BL2/ARMPLL 决定。
+  CPU_OC_MHZ: ${{ inputs.cpu_oc || '1300' }}
 jobs:
   build:
     runs-on: ubuntu-22.04
