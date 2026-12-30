@@ -246,7 +246,8 @@ echo "HY3000 设备定义、网络与 eMMC 升级路径已注入"
 #     补丁来源：https://github.com/mufeng05/openwrt-sonic-fullcone
 #     已随本仓库附带在 patches/fullcone/，无需编译期联网 clone。
 #     实现在 nf_nat_core / nft_masq.ko / xt_MASQUERADE.ko 内，无需额外内核模块。
-#     启用需两级开关：defaults.fullcone=1（全局）+ wan zone fullcone=1。
+#     启用需两级开关：defaults.fullcone=1/fullcone6=1（IPv4/IPv6 独立全局门）
+#     + wan zone fullcone=1/fullcone6=1 且 masq6=1（IPv6 NAT6 前提）。
 FC="$BASE/patches/fullcone"
 for f in "$FC"/kernel/*.patch; do
   cp "$f" target/linux/generic/hack-6.12/
@@ -275,8 +276,8 @@ if [ -f feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po ]; then
           feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po
   cat "$FC/luci/zh_Hans.po" >> feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po
 fi
-grep -q 'fullcone' package/network/config/firewall4/patches/001-sonic-fullcone.patch \
-  || { echo "ERROR: fullcone firewall4 补丁缺失" >&2; exit 1; }
+grep -q 'fullcone6' package/network/config/firewall4/patches/001-sonic-fullcone.patch \
+  || { echo "ERROR: fullcone firewall4 IPv6 独立开关补丁缺失" >&2; exit 1; }
 # 首次刷机（不保留配置）自动打开 fullcone；保留配置升级时不覆盖用户现有配置
 mkdir -p files/etc/uci-defaults
 cat > files/etc/uci-defaults/99-fullcone <<'EOF'
@@ -284,12 +285,13 @@ cat > files/etc/uci-defaults/99-fullcone <<'EOF'
 . /lib/functions.sh
 enable_wan_fullcone() {
 	local cfg="$1"
-	[ "$(config_get "$cfg" name)" = "wan" ] && uci set "firewall.$cfg.fullcone=1"
+	[ "$(config_get "$cfg" name)" = "wan" ] || return 0
+	uci set "firewall.$cfg.fullcone=1"
+	uci set "firewall.$cfg.masq6=1"
+	uci set "firewall.$cfg.fullcone6=1"
 }
 uci set firewall.@defaults[0].fullcone='1'
-# IPv6 单栈未启用，fullcone6 默认关闭；用户可在「网络 → 防火墙」单独勾选
-# 全局 Fullcone NAT (IPv6) 与 wan 区 IPv6 Masquerade / Fullcone NAT (IPv6)
-uci -q set firewall.@defaults[0].fullcone6='0'
+uci set firewall.@defaults[0].fullcone6='1'
 config_load firewall
 config_foreach enable_wan_fullcone zone
 uci commit firewall
@@ -386,6 +388,7 @@ done
 for f in usr/share/luci/menu.d/luci-app-ppe-traffic.json \
          usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
          usr/share/luci/menu.d/luci-app-hy3000-tools.json \
+         usr/share/luci/menu.d/luci-app-hy3000-commands-alias.json \
          www/luci-static/resources/view/ppe-traffic/status.js \
          www/luci-static/resources/view/hy3000/benchmark.js; do
   python3 -c "import json,sys; json.load(open(sys.argv[1],encoding='utf-8'))" "files/$f" 2>/dev/null \
@@ -440,6 +443,11 @@ for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
 done
 echo "Vantage 1.5.1 / 磁盘管理 / eMMC 工具 / Samba / 时间管控 / CoreMark / 单设备选包校验通过"
 
-# 17. 安全默认提示（开放 Wi-Fi + root 空密码 + 局域网共享）
+# 17. 刷新注入的 LuCI 静态资源 mtime：OpenWrt 构建的 SOURCE_DATE_EPOCH 会让不同版本固件的
+#     JS 文件 Last-Modified/ETag 完全一致，导致浏览器缓存旧版 zones.js / status.js，
+#     表现为「Full Cone 选项不显示」「PPE 页面仍报旧错误」。每次构建刷新时间戳以强制缓存失效。
+find files/www/luci-static/resources/view -type f -exec touch {} +
+
+# 18. 安全默认提示（开放 Wi-Fi + root 空密码 + 局域网共享）
 echo "NOTE: 默认 Wi-Fi SSID 'Openwrt' 无密码、root 空密码、Samba 仅 LAN 且 guest 只读；请首次登录后尽快加固。"
 echo "diy-part2 done."
