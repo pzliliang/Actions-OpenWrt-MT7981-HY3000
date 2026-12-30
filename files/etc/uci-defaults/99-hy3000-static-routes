@@ -1,0 +1,16 @@
+#!/bin/sh
+# 首次刷机自动添加静态路由：访问上级 192.168.123.0/24 与 192.168.1.0/24 网段
+uci -q delete network.hy3000_route_1
+uci -q delete network.hy3000_route_123
+uci set network.hy3000_route_1=route
+uci set network.hy3000_route_1.interface=wan
+uci set network.hy3000_route_1.target=192.168.1.0
+uci set network.hy3000_route_1.netmask=255.255.255.0
+uci set network.hy3000_route_1.gateway=192.168.123.1
+uci set network.hy3000_route_1.metric=10
+uci set network.hy3000_route_123=route
+uci set network.hy3000_route_123.interface=wan
+uci set network.hy3000_route_123.target=192.168.123.0
+uci set network.hy3000_route_123.netmask=255.255.255.0
+uci commit network
+exit 0

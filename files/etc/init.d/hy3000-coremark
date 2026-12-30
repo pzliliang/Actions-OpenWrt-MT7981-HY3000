@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# 开机后台自动跑一次双核 CoreMark，结果写入 /tmp/hy3000_coremark.json
+# 供 LuCI「状态 → 系统」架构行直接显示；不阻塞开机流程。
+
+START=99
+
+start() {
+	[ -x /usr/bin/hy3000-coremark ] || return 0
+	[ -f /tmp/hy3000_coremark.json ] && return 0
+	( /usr/bin/hy3000-coremark --auto >/dev/null 2>&1 ) &
+}

@@ -75,8 +75,17 @@ sample() {
     if [ "$FREQ_MHZ" -gt 0 ]; then
         FREQ_LABEL="${FREQ_MHZ} MHz (实时)"
     else
-        FREQ_MHZ=$(cat /etc/hy3000-cpu-oc 2>/dev/null || echo 1300)
-        case "$FREQ_MHZ" in ''|*[!0-9]*) FREQ_MHZ=1300 ;; esac
+        # MT7981 主线内核无 cpufreq，真实主频由 BL2 的 ARMPLL 设定；
+        # 优先读内核 clk_summary 的 armpll 实测值，避免把编译期超频目标当成实际主频。
+        F_RAW=$(awk '$1=="armpll" && $5 ~ /^[0-9]+$/ {print $5; exit}' /sys/kernel/debug/clk/clk_summary 2>/dev/null)
+        case "$F_RAW" in
+            ''|*[!0-9]*) FREQ_MHZ=0 ;;
+            *) FREQ_MHZ=$((F_RAW / 1000000)) ;;
+        esac
+        if [ "$FREQ_MHZ" -le 0 ]; then
+            FREQ_MHZ=$(cat /etc/hy3000-cpu-oc 2>/dev/null || echo 1300)
+            case "$FREQ_MHZ" in ''|*[!0-9]*) FREQ_MHZ=1300 ;; esac
+        fi
         FREQ_LABEL="${FREQ_MHZ} MHz (BL2 固定)"
     fi
     WIFI_POWER=""
@@ -87,8 +96,23 @@ sample() {
             [ -n "$p" ] && WIFI_POWER="${WIFI_POWER:+${WIFI_POWER}; }$(basename "$wif"): ${p} dBm"
         done
     fi
-    printf '{"temp_c":%s,"freq_mhz":%d,"freq_label":"%s","wifi_txpower":"%s","updated":%d}\n' \
-        "${TEMP_C:-null}" "$FREQ_MHZ" "$FREQ_LABEL" "$WIFI_POWER" "$UPDATED" \
+    # MT7981 / mt7915e Wi-Fi 芯片温度（CONFIG_HWMON=y 时由 hwmon 导出）
+    WIFI_TEMP0=null
+    WIFI_TEMP1=null
+    for idx in 0 1; do
+        wt=""
+        for f in /sys/class/ieee80211/phy$idx/hwmon*/temp1_input; do
+            [ -r "$f" ] || continue
+            tr=$(cat "$f" 2>/dev/null)
+            case "$tr" in
+                ''|*[!0-9]*) ;;
+                *) wt=$(awk -v v="$tr" 'BEGIN{printf "%.1f", v/1000}'); break ;;
+            esac
+        done
+        if [ "$idx" = 0 ]; then WIFI_TEMP0="${wt:-null}"; else WIFI_TEMP1="${wt:-null}"; fi
+    done
+    printf '{"temp_c":%s,"freq_mhz":%d,"freq_label":"%s","wifi_txpower":"%s","wifi0_temp_c":%s,"wifi1_temp_c":%s,"updated":%d}\n' \
+        "${TEMP_C:-null}" "$FREQ_MHZ" "$FREQ_LABEL" "$WIFI_POWER" "$WIFI_TEMP0" "$WIFI_TEMP1" "$UPDATED" \
         > /tmp/hy3000_status.json.tmp && mv -f /tmp/hy3000_status.json.tmp /tmp/hy3000_status.json
     BASELINE=0
     find "$STATE_DIR" -name 'daily_*' -mtime +35 -delete 2>/dev/null

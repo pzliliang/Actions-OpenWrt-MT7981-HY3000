@@ -1,15 +1,33 @@
 #!/bin/sh
-# 运行 OpenWrt 官方 coremark 基准，记录分数/耗时/CPU 频率/温度
-# 结果写入 /tmp/hy3000_coremark.json，由 LuCI「系统 → CPU 跑分与硬件状态」展示。
+# 运行 OpenWrt 官方 coremark 基准（编译时已启用 MULTITHREAD=2，双核全速），
+# 记录分数/线程数/耗时/CPU 频率/温度，写入 /tmp/hy3000_coremark.json，
+# 由 LuCI「状态 → 系统」的「架构」行直接展示。
+#
+# 用法：
+#   hy3000-coremark        强制重新跑分
+#   hy3000-coremark --auto 仅当尚无分数文件时自动跑分（开机自启调用）
 
 OUT=/tmp/hy3000_coremark.json
 LOG=/tmp/hy3000_coremark.log
 STATUS=/tmp/hy3000_status.json
+LOCK=/tmp/hy3000_coremark.lock
+
+AUTO=0
+[ "$1" = "--auto" ] && AUTO=1
+
+if [ "$AUTO" = 1 ]; then
+  [ -f "$OUT" ] && exit 0
+  [ -f "$LOCK" ] && exit 0
+fi
+: > "$LOCK"
+trap 'rm -f "$LOCK"' EXIT INT TERM
 
 command -v coremark >/dev/null 2>&1 || { echo "ERROR: coremark 未安装" >&2; exit 1; }
 
 START=$(date +%s)
-coremark > "$LOG" 2>&1 || { echo "ERROR: coremark 运行失败，详见 $LOG" >&2; exit 1; }
+# CoreMark 参数顺序为 seed1 seed2 seed3 iterations；第 4 参数设 0 表示自动测定
+# 迭代数使运行时间落在 10~100 秒，满足 CoreMark 1.0 有效结果要求且保持 CRC 校验通过
+coremark 0 0 0x66 0 > "$LOG" 2>&1 || { echo "ERROR: coremark 运行失败，详见 $LOG" >&2; exit 1; }
 END=$(date +%s)
 DUR=$((END - START))
 [ "$DUR" -lt 1 ] && DUR=1
@@ -18,12 +36,17 @@ DUR=$((END - START))
 SCORE=$(sed -n 's/.*CoreMark 1\.0[^(]*:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$LOG" | head -1)
 case "$SCORE" in ''|*[!0-9.]*) SCORE=0 ;; esac
 
+# 从编译日志中提取实际线程数（MULTITHREAD=N），缺省 2
+THREADS=$(sed -n 's/.*MULTITHREAD=\([0-9][0-9]*\).*/\1/p' "$LOG" | head -1)
+case "$THREADS" in ''|*[!0-9]*) THREADS=2 ;; esac
+[ "$THREADS" -ge 1 ] || THREADS=2
+
 FREQ=$(sed -n 's/.*"freq_label":"\([^"]*\)".*/\1/p' "$STATUS" 2>/dev/null | head -1)
-[ -n "$FREQ" ] || FREQ="1300 MHz (BL2 固定)"
+[ -n "$FREQ" ] || FREQ="1600 MHz (BL2 固定)"
 TEMP=$(sed -n 's/.*"temp_c":\([0-9.]*\).*/\1/p' "$STATUS" 2>/dev/null | head -1)
 [ -n "$TEMP" ] || TEMP=null
 
-printf '{"ok":true,"score":%s,"seconds":%d,"freq":"%s","temp_c":%s,"time":"%s","log":"%s"}\n' \
-    "$SCORE" "$DUR" "$FREQ" "$TEMP" "$(date '+%Y-%m-%d %H:%M:%S')" "$LOG" > "$OUT.tmp" \
+printf '{"ok":true,"score":%s,"threads":%d,"seconds":%d,"freq":"%s","temp_c":%s,"time":"%s","log":"%s"}\n' \
+    "$SCORE" "$THREADS" "$DUR" "$FREQ" "$TEMP" "$(date '+%Y-%m-%d %H:%M:%S')" "$LOG" > "$OUT.tmp" \
     && mv -f "$OUT.tmp" "$OUT"
 cat "$OUT"

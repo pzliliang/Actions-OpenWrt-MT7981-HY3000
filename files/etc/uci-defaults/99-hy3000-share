@@ -68,4 +68,8 @@ if [ -z "$found_cmd" ]; then
 	uci commit luci
 fi
 
+# 开机后台自动跑一次双核全速 CoreMark，分数直接显示在「状态 → 系统」架构行
+/etc/init.d/hy3000-coremark enable 2>/dev/null || true
+/etc/init.d/hy3000-coremark start 2>/dev/null || true
+
 exit 0

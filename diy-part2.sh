@@ -287,11 +287,11 @@ enable_wan_fullcone() {
 	local cfg="$1"
 	[ "$(config_get "$cfg" name)" = "wan" ] || return 0
 	uci set "firewall.$cfg.fullcone=1"
-	uci set "firewall.$cfg.masq6=1"
-	uci set "firewall.$cfg.fullcone6=1"
+	uci set "firewall.$cfg.masq6=0"
+	uci set "firewall.$cfg.fullcone6=0"
 }
 uci set firewall.@defaults[0].fullcone='1'
-uci set firewall.@defaults[0].fullcone6='1'
+uci set firewall.@defaults[0].fullcone6='0'
 config_load firewall
 config_foreach enable_wan_fullcone zone
 uci commit firewall
@@ -315,10 +315,10 @@ grep -q "${EASYTIER_VER}" feeds/easytier/version.mk \
   || { echo "ERROR: EasyTier 版本未锁定到 ${EASYTIER_VER}，检查 diy-part1.sh 的 feed" >&2; exit 1; }
 echo "EasyTier 已锁定到 ${EASYTIER_VER}"
 
-# 12. LuCI「状态 → 系统」增加 CPU 温度 / 频率显示，并在架构后追加 MT7981
+# 12. LuCI「状态 → 系统」增加 CPU 温度 / 频率显示，并在「架构」行后追加 MT7981 + 双核 CoreMark 分数
 #     rpcd 新版对 sysfs 符号链接做 realpath 二次 ACL 校验，直接读 thermal_zone0/temp
 #     会被拒绝；改由 ppe-traffic 采集器把温度/频率写入普通文件 /tmp/hy3000_status.json，
-#     ACL 只授权该普通文件（同时仍保留两条 sysfs 路径以兼容其他 rpcd 版本）。
+#     CoreMark 分数由开机自启脚本写入 /tmp/hy3000_coremark.json，ACL 均只授权普通文件。
 STATUS_JS=feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
 if [ -f "$STATUS_JS" ] && ! grep -q 'CPU Temperature' "$STATUS_JS"; then
   python3 - "$STATUS_JS" <<'PY'
@@ -328,32 +328,56 @@ s = open(p, encoding='utf-8').read()
 if "'require fs'" not in s:
     s = "'require fs';\n" + s
 s1, n1 = re.subn(r"uci\.load\('system'\)(?=\s*\]\);)",
-                 "uci.load('system'), L.resolveDefault(fs.read('/tmp/hy3000_status.json'), null)",
+                 "uci.load('system'), L.resolveDefault(fs.read('/tmp/hy3000_status.json'), null), L.resolveDefault(fs.read('/tmp/hy3000_coremark.json'), null)",
                  s, count=1)
-inject = ("\n\t\tvar _hs = data[5];\n"
-          "\t\tvar _st = null;\n"
-          "\t\ttry { _st = _hs && typeof _hs === 'object' ? _hs : JSON.parse(String(_hs || '')); } catch (e) {}\n"
-          "\t\tif (_st && _st.temp_c != null) fields.push(_('CPU Temperature'), _st.temp_c + ' \\u00b0C');\n"
+pre = ("var _hs = data[5];\n"
+       "\t\tvar _st = null;\n"
+       "\t\ttry { _st = _hs && typeof _hs === 'object' ? _hs : JSON.parse(String(_hs || '')); } catch (e) {}\n"
+       "\t\tvar _bm = null;\n"
+       "\t\ttry { _bm = data[6] && typeof data[6] === 'object' ? data[6] : JSON.parse(String(data[6] || '')); } catch (e) {}\n")
+s1b, n0 = re.subn(r"(\s*)var\s+fields\s*=\s*\[",
+                  lambda m: m.group(1) + pre + m.group(1) + m.group(0).lstrip(),
+                  s1, count=1)
+inject = ("if (_st && _st.temp_c != null) {\n"
+          "\t\tvar _wt = '';\n"
+          "\t\tif (_st.wifi0_temp_c != null) _wt += ' \\u00b7 Wi-Fi 2.4G ' + _st.wifi0_temp_c + ' \\u00b0C';\n"
+          "\t\tif (_st.wifi1_temp_c != null) _wt += ' \\u00b7 Wi-Fi 5G ' + _st.wifi1_temp_c + ' \\u00b0C';\n"
+          "\t\tfields.push(_('CPU Temperature'), _st.temp_c + ' \\u00b0C' + _wt);\n"
+          "\t\t}\n"
           "\t\tif (_st && _st.freq_label) fields.push(_('CPU Frequency'), _st.freq_label);\n")
 s2, n2 = re.subn(r"(\s*)var\s+table\s*=\s*E\('table',\s*\{\s*'class':\s*'table'\s*\}\);",
-                 lambda m: m.group(1) + inject.lstrip('\n') + m.group(1) + m.group(0).lstrip(),
-                 s1, count=1)
-if n1 != 1 or n2 != 1:
-    sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度/频率显示\n')
+                 lambda m: m.group(1) + inject + m.group(1) + m.group(0).lstrip(),
+                 s1b, count=1)
+arch = ("_('Architecture'), (boardinfo.system||'') + "
+        "(boardinfo.board_name==='philips,hy3000'?' (MT7981)':'') + "
+        "(_st && _st.freq_mhz ? ' \\u00b7 ' + _st.freq_mhz + ' MHz' : '') + "
+        "(_bm && _bm.ok ? ' \\u00b7 CoreMark ' + Math.round(_bm.score) + ' (' + (_bm.threads||2) + '\\u6838)' : '')")
+s3, n3 = re.subn(r"_\('Architecture'\),\s*boardinfo\.system", lambda m: arch, s2, count=1)
+if n1 != 1 or n0 != 1 or n2 != 1 or n3 != 1:
+    sys.stderr.write('ERROR: 10_system.js 结构不符，无法注入温度/频率/跑分显示\n')
     sys.exit(4)
-s3, n3 = re.subn(r"_\('Architecture'\),\s*boardinfo\.system",
-                 "_('Architecture'),(boardinfo.system||'')+(boardinfo.board_name==='philips,hy3000'?' (MT7981)':'')",
-                 s2, count=1)
-if n3 != 1:
-    sys.stderr.write('ERROR: 10_system.js 未匹配 Architecture 字段，无法追加 MT7981\n')
-    sys.exit(4)
-s2 = s3
-open(p, 'w', encoding='utf-8').write(s2)
+open(p, 'w', encoding='utf-8').write(s3)
 PY
-  grep -q 'CPU Temperature' "$STATUS_JS" || { echo "ERROR: 温度显示补丁注入失败" >&2; exit 1; }
-  echo "LuCI CPU 温度 / 频率显示与架构 MT7981 已注入"
+  grep -q 'CoreMark' "$STATUS_JS" || { echo "ERROR: 架构跑分显示补丁注入失败" >&2; exit 1; }
+  echo "LuCI 架构行追加 MT7981 + 双核 CoreMark 分数，温度/频率显示已注入"
 else
   echo "WARNING: 未找到 $STATUS_JS，状态页补丁未注入" >&2
+fi
+
+# 12b. Wi-Fi 芯片温度显示：CONFIG_HWMON=y 让 mt7915e 经 hwmon 导出 2.4G/5G 温度，
+#      再给 Vantage 后端 thermal()、Vantage 无线卡片、LuCI 无线页 radio 行打显示补丁；
+#      Vantage CPU 卡片仅显示中文「CPU 温度」，不再混入 Wi-Fi 温度
+if [ -f tools/wifi_temp_patch.py ]; then
+  python3 tools/wifi_temp_patch.py \
+    package/luci-app-vantage/root/usr/share/rpcd/ucode/luci.vantage \
+    package/luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js \
+    feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js \
+    || { echo "ERROR: Wi-Fi 温度显示补丁注入失败" >&2; exit 1; }
+  grep -q '^CONFIG_HWMON=y' .config \
+    || { echo "ERROR: CONFIG_HWMON 未开启，无法读取 Wi-Fi 温度" >&2; exit 1; }
+  echo "Wi-Fi 芯片温度显示（hwmon + Vantage + 无线页）已注入"
+else
+  echo "WARNING: 未找到 tools/wifi_temp_patch.py，Wi-Fi 温度显示未注入" >&2
 fi
 
 # 13. 新增功能关键符号校验
@@ -380,17 +404,16 @@ for f in usr/bin/ppe-traffic \
   [ -f "files/$f" ] || { echo "ERROR: PPE 流量监控缺少 files/$f" >&2; exit 1; }
 done
 for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
-         usr/bin/hy3000-coremark etc/uci-defaults/99-root-no-password \
+         usr/bin/hy3000-coremark etc/init.d/hy3000-coremark \
+         etc/uci-defaults/99-root-no-password \
          etc/uci-defaults/99-hy3000-share etc/uci-defaults/99-hy3000-txpower; do
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
 for f in usr/share/luci/menu.d/luci-app-ppe-traffic.json \
          usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
-         usr/share/luci/menu.d/luci-app-hy3000-tools.json \
          usr/share/luci/menu.d/luci-app-hy3000-commands-alias.json \
-         www/luci-static/resources/view/ppe-traffic/status.js \
-         www/luci-static/resources/view/hy3000/benchmark.js; do
+         www/luci-static/resources/view/ppe-traffic/status.js; do
   python3 -c "import json,sys; json.load(open(sys.argv[1],encoding='utf-8'))" "files/$f" 2>/dev/null \
     || python3 -c "import sys; s=open(sys.argv[1],encoding='utf-8').read(); assert \"'use strict'\" in s" "files/$f" \
     || { echo "ERROR: $f 语法校验失败" >&2; exit 1; }
@@ -430,10 +453,13 @@ for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \
            CONFIG_PACKAGE_luci-app-route-tool \
            CONFIG_PACKAGE_luci-app-samba4 CONFIG_PACKAGE_samba4-server \
            CONFIG_PACKAGE_luci-app-access-control CONFIG_PACKAGE_coremark \
+           CONFIG_COREMARK_ENABLE_MULTITHREADING \
            CONFIG_PACKAGE_wireless-regdb; do
   grep -q "^${opt}=y" .config \
     || { echo "ERROR: ${opt} 未进入 .config，检查 .config 与 feeds" >&2; exit 1; }
 done
+grep -q '^CONFIG_COREMARK_NUMBER_OF_THREADS=2$' .config \
+  || { echo "ERROR: CoreMark 线程数不为 2，无法双核全速跑分" >&2; exit 1; }
 grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_philips_hy3000=y' .config \
   || { echo "ERROR: HY3000 设备未选中" >&2; exit 1; }
 for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
