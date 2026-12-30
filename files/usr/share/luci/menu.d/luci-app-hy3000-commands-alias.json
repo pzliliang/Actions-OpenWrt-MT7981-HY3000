@@ -1,0 +1,7 @@
+{
+	"admin/services/commands": {
+		"title": "Custom Commands",
+		"order": 80,
+		"action": { "type": "alias", "path": "admin/system/commands" }
+	}
+}
