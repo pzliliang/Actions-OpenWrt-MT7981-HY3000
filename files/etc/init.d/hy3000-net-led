@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# Starts AFTER /etc/init.d/done (START=95) so set_state done does not override LEDs.
+START=96
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/bin/hy3000-net-led
+	procd_set_param respawn
+	procd_close_instance
+}
+
+stop_service() {
+	/usr/bin/hy3000-net-led --once
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# MT7981 按负载自动调频（上限 1300 MHz，原厂 BL2 频率，不超频）
+# 内核默认 governor 已设为 ondemand；此处再显式确认一次，兼容保留配置升级。
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -f "$p/scaling_governor" ] || continue
+	[ "$(cat "$p/scaling_governor")" = "ondemand" ] || echo ondemand > "$p/scaling_governor"
+done
+exit 0

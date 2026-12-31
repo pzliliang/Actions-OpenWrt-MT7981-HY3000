@@ -18,7 +18,7 @@
 	aliases {
 		led-boot = &status_red_led;
 		led-failsafe = &status_red_led;
-		led-running = &status_green_led;
+		led-running = &status_blue_led;
 		led-upgrade = &status_red_led;
 		serial0 = &uart0;
 	};
@@ -56,12 +56,13 @@
 		status_red_led: led-0 {
 			function = LED_FUNCTION_STATUS;
 			color = <LED_COLOR_ID_RED>;
-			gpios = <&pio 8 GPIO_ACTIVE_HIGH>;
+			/* 实机验证：GPIO8 低电平点亮红灯 */
+			gpios = <&pio 8 GPIO_ACTIVE_LOW>;
 		};
 
-		status_green_led: led-1 {
+		status_blue_led: led-1 {
 			function = LED_FUNCTION_STATUS;
-			color = <LED_COLOR_ID_GREEN>;
+			color = <LED_COLOR_ID_BLUE>;
 			gpios = <&pio 13 GPIO_ACTIVE_LOW>;
 		};
 	};

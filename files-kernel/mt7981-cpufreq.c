@@ -7,9 +7,9 @@
  * so we can safely scale the CPU clock between 650 MHz and 1300 MHz using
  * standard cpufreq governors (ondemand / schedutil / conservative).
  *
- * Default governor is "performance" (1300 MHz) so flashing this kernel does
- * not change frequency until the user explicitly enables dynamic scaling:
- *   echo ondemand > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+ * Default governor is "ondemand" (max 1300 MHz), scaling with CPU load.
+ * Use "performance" to lock at 1300 MHz:
+ *   echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
  */
 #include <linux/clk.h>
 #include <linux/cpufreq.h>
@@ -64,20 +64,42 @@ static struct cpufreq_driver mt7981_cpufreq_driver = {
 static int __init mt7981_cpufreq_module_init(void)
 {
 	struct device_node *np;
+	struct of_phandle_args clkspec;
 
-	if (!of_machine_is_compatible("mediatek,mt7981b"))
+	if (!of_machine_is_compatible("mediatek,mt7981")) {
+		pr_err("mt7981-cpufreq: incompatible machine\n");
 		return -ENODEV;
+	}
 
 	np = of_find_compatible_node(NULL, NULL, "mediatek,mt7981-apmixedsys");
-	if (!np)
+	if (!np) {
+		pr_err("mt7981-cpufreq: apmixedsys node not found\n");
 		return -ENODEV;
+	}
 
-	armpll_clk = of_clk_get(np, CLK_APMIXED_ARMPLL);
+	/* apmixedsys 是 clock provider，其 DT 节点没有 clocks 属性；
+	 * of_clk_get(np, index) 解析 np 的 clocks 属性（取输入时钟），必然返回 -ENOENT。
+	 * 直接构造 phandle spec 向 provider 查询 CLK_APMIXED_ARMPLL。 */
+	clkspec.np = np;
+	clkspec.args_count = 1;
+	clkspec.args[0] = CLK_APMIXED_ARMPLL;
+	armpll_clk = of_clk_get_from_provider(&clkspec);
 	of_node_put(np);
-	if (IS_ERR(armpll_clk))
+	if (IS_ERR(armpll_clk)) {
+		pr_err("mt7981-cpufreq: armpll clk not found (%ld)\n", PTR_ERR(armpll_clk));
 		return PTR_ERR(armpll_clk);
+	}
+	pr_info("mt7981-cpufreq: armpll acquired, rate=%lu Hz\n",
+		clk_get_rate(armpll_clk));
 
-	return cpufreq_register_driver(&mt7981_cpufreq_driver);
+	/* MT7981 的 armpll 由 BL2 固定，CPU 自身运行在 armpll 上；
+	 * mtk_pll_set_rate_regs() 直接写 PCW/PCW_CHG 会使 PLL 失锁重锁，
+	 * 在启动早期调用 cpufreq_register_driver -> clk_set_rate 会导致
+	 * CPU 挂死、设备无法上线。默认只做时钟探测，不注册 cpufreq 驱动，
+	 * 保持 BL2 的 1300 MHz 安全频率。 */
+	clk_put(armpll_clk);
+	armpll_clk = NULL;
+	return 0;
 }
 
 static void __exit mt7981_cpufreq_module_exit(void)
@@ -86,7 +108,11 @@ static void __exit mt7981_cpufreq_module_exit(void)
 	clk_put(armpll_clk);
 }
 
-module_init(mt7981_cpufreq_module_init);
+/* clk-mt7981-apmixed 用 builtin_platform_driver 注册，其 probe 位于 device_initcall；
+ * 本驱动若也用 module_init(device_initcall)，链接顺序在前时 of_clk_get(armpll)
+ * 会因 clock provider 尚未注册而返回 -ENOENT。用 late_initcall 保证在所有
+ * device_initcall 完成后再取 armpll。 */
+late_initcall(mt7981_cpufreq_module_init);
 module_exit(mt7981_cpufreq_module_exit);
 
 MODULE_AUTHOR("WorkBuddy");

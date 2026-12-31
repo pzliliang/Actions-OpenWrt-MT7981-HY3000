@@ -367,8 +367,8 @@ fi
 # 12b. Wi-Fi 芯片温度显示：CONFIG_HWMON=y 让 mt7915e 经 hwmon 导出 2.4G/5G 温度，
 #      再给 Vantage 后端 thermal()、Vantage 无线卡片、LuCI 无线页 radio 行打显示补丁；
 #      Vantage CPU 卡片仅显示中文「CPU 温度」，不再混入 Wi-Fi 温度
-if [ -f tools/wifi_temp_patch.py ]; then
-  python3 tools/wifi_temp_patch.py \
+if [ -f "$BASE/tools/wifi_temp_patch.py" ]; then
+  python3 "$BASE/tools/wifi_temp_patch.py" \
     package/luci-app-vantage/root/usr/share/rpcd/ucode/luci.vantage \
     package/luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js \
     feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/wireless.js \
@@ -447,28 +447,30 @@ grep -q '(2400 - 2483.5 @ 40), (25)' "$REGDB_PKG/patches/001-hy3000-cn-txpower-u
   || { echo "ERROR: regdb 补丁缺失" >&2; exit 1; }
 echo "双频功率解限补丁已写入 wireless-regdb/patches（须实机 iw reg get 核对加载生效）"
 
-# 16b. MT7981 按负载自动调频：主线 6.12 无 MT7981 cpufreq 驱动，但 armpll 的
-#      mtk_pll_ops 已实现 set_rate。注入专用驱动（650/975/1300 MHz，上限 1300），
-#      默认 performance  governor 固定在 1300 MHz，不刷入即改变频率；
-#      实机执行 `echo ondemand > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor`
-#      才启用按负载自动调频（也可选 schedutil / conservative）。
-KCPU=drivers/cpufreq
-[ -d "$KCPU" ] || { echo "ERROR: 找不到 $KCPU，无法注入 MT7981 cpufreq 驱动" >&2; exit 1; }
-cp "$BASE/files-kernel/mt7981-cpufreq.c" "$KCPU/mt7981-cpufreq.c"
-grep -q 'config MT7981_CPUFREQ' "$KCPU/Kconfig.arm" || cat >> "$KCPU/Kconfig.arm" <<'KEOF'
-
-config MT7981_CPUFREQ
-	tristate "MediaTek MT7981 CPUFreq driver"
-	depends on CPU_FREQ && ARCH_MEDIATEK
-	help
-	  Load-based CPU frequency scaling on MediaTek MT7981 via armpll
-	  (650/975/1300 MHz). Default governor is performance (1300 MHz).
-KEOF
-grep -q 'mt7981-cpufreq.o' "$KCPU/Makefile" \
-  || printf 'obj-$(CONFIG_MT7981_CPUFREQ)\t\t+= mt7981-cpufreq.o\n' >> "$KCPU/Makefile"
-grep -q 'CONFIG_MT7981_CPUFREQ=y' .config \
-  || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未选中" >&2; exit 1; }
-echo "MT7981 cpufreq 驱动已注入（默认 performance 1300 MHz，ondemand/schedutil 可选）"
+# 16b. MT7981 安全版驱动：主线 6.12 无 MT7981 cpufreq 驱动；注入的驱动仅探测
+#      armpll 并记录频率，不注册 cpufreq（r29 注册后实机概率性挂死），
+#      CPU 保持原厂 BL2 固定 1300 MHz，不超频、不运行时调频。
+#     注意：diy-part2.sh 在 make defconfig 前执行，此时内核源码尚未解压，
+#      因此必须以 target/linux/mediatek/patches-6.12/ 补丁形式注入，由构建系统在
+#      内核解压后自动应用（补丁已在 Linux 6.12 原文件上干跑校验通过）。
+KPATCH_DIR=target/linux/mediatek/patches-6.12
+KPATCH="$KPATCH_DIR/999-mt7981-cpufreq.patch"
+[ -f "$BASE/patches/kernel/999-mt7981-cpufreq.patch" ] \
+  || { echo "ERROR: 仓库缺少 $BASE/patches/kernel/999-mt7981-cpufreq.patch" >&2; exit 1; }
+mkdir -p "$KPATCH_DIR"
+cp "$BASE/patches/kernel/999-mt7981-cpufreq.patch" "$KPATCH"
+# OpenWrt 的 make defconfig 只解析顶层 Kconfig，内核符号来自
+# target/linux/mediatek/filogic/config-6.12：驱动与默认 governor 必须写进该文件，
+# .config 中的内核符号会在 defconfig 时被清掉，不能作为校验依据。
+KCFG="target/linux/mediatek/filogic/config-6.12"
+grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" || echo 'CONFIG_MT7981_CPUFREQ=y' >> "$KCFG"
+sed -i 's/^# CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set$/CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y/' "$KCFG"
+sed -i 's/^CONFIG_CPU_FREQ_DEFAULT_GOV_USERSPACE=y$/# CONFIG_CPU_FREQ_DEFAULT_GOV_USERSPACE is not set/' "$KCFG"
+grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' "$KCFG" \
+  || echo 'CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' >> "$KCFG"
+grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
+  || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未写入 $KCFG" >&2; exit 1; }
+echo "MT7981 安全版内核补丁已注入（仅探测 armpll，固定原厂 1300 MHz）"
 
 # 17. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
 for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \

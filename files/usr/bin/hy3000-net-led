@@ -1,0 +1,64 @@
+#!/bin/sh
+# HY3000 network status LED:
+#   network up   -> blue status LED on, red off
+#   network down -> red on, blue status LED off
+# DTS names the non-red LED blue:status; fall back to green:status on older firmware.
+if [ -e /sys/class/leds/blue:status ]; then
+	BLUE=/sys/class/leds/blue:status
+else
+	BLUE=/sys/class/leds/green:status
+fi
+RED=/sys/class/leds/red:status
+
+# Real hardware: red LED (GPIO8) is active LOW.
+# Older r30 kernel DTS declared GPIO_ACTIVE_HIGH, so sysfs brightness is inverted there.
+# Detect polarity from kernel GPIO debugfs and adapt automatically.
+RED_ACTIVE_LOW=1
+if [ -r /sys/kernel/debug/gpio ]; then
+	if grep 'red:status' /sys/kernel/debug/gpio 2>/dev/null | grep -q 'ACTIVE LOW'; then
+		RED_ACTIVE_LOW=1
+	else
+		RED_ACTIVE_LOW=0
+	fi
+fi
+if [ "$RED_ACTIVE_LOW" = "1" ]; then
+	RED_ON=1; RED_OFF=0
+else
+	RED_ON=0; RED_OFF=1
+fi
+
+set_led() {
+	[ -e "$BLUE/trigger" ] && echo none > "$BLUE/trigger" 2>/dev/null
+	[ -e "$RED/trigger" ] && echo none > "$RED/trigger" 2>/dev/null
+	if [ "$1" = "up" ]; then
+		echo 1 > "$BLUE/brightness" 2>/dev/null
+		echo "$RED_OFF" > "$RED/brightness" 2>/dev/null
+	else
+		echo 0 > "$BLUE/brightness" 2>/dev/null
+		echo "$RED_ON" > "$RED/brightness" 2>/dev/null
+	fi
+}
+
+check_net() {
+	local gw
+	ip route show default | grep -q 'dev wan' || return 1
+	ip -4 addr show dev wan 2>/dev/null | grep -q 'inet ' || return 1
+	gw=$(ip route show default | awk '{print $3; exit}')
+	[ -n "$gw" ] || return 1
+	ping -c 1 -W 2 "$gw" >/dev/null 2>&1 || return 1
+	return 0
+}
+
+if [ "$1" = "--once" ]; then
+	check_net && set_led up || set_led down
+	exit 0
+fi
+
+while true; do
+	if check_net; then
+		set_led up
+	else
+		set_led down
+	fi
+	sleep 5
+done

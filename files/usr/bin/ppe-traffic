@@ -76,7 +76,7 @@ sample() {
         FREQ_LABEL="${FREQ_MHZ} MHz (实时)"
     else
         # MT7981 主线内核无 cpufreq，真实主频由 BL2 的 ARMPLL 设定；
-        # 优先读内核 clk_summary 的 armpll 实测值，避免把编译期超频目标当成实际主频。
+        # 动态实时读取内核 clk_summary 的 armpll 实测值，避免把编译期超频目标当成实际主频。
         F_RAW=$(awk '$1=="armpll" && $5 ~ /^[0-9]+$/ {print $5; exit}' /sys/kernel/debug/clk/clk_summary 2>/dev/null)
         case "$F_RAW" in
             ''|*[!0-9]*) FREQ_MHZ=0 ;;
@@ -86,7 +86,8 @@ sample() {
             FREQ_MHZ=$(cat /etc/hy3000-cpu-oc 2>/dev/null || echo 1300)
             case "$FREQ_MHZ" in ''|*[!0-9]*) FREQ_MHZ=1300 ;; esac
         fi
-        FREQ_LABEL="${FREQ_MHZ} MHz (BL2 固定)"
+        # 无 cpufreq policy 时 armpll 由 BL2 固定，如实标注「固定」，避免误报动态调频
+        FREQ_LABEL="${FREQ_MHZ} MHz (固定)"
     fi
     WIFI_POWER=""
     if command -v iw >/dev/null 2>&1; then

@@ -24,17 +24,25 @@ trap 'rm -f "$LOCK"' EXIT INT TERM
 
 command -v coremark >/dev/null 2>&1 || { echo "ERROR: coremark 未安装" >&2; exit 1; }
 
-START=$(date +%s)
 # CoreMark 参数顺序为 seed1 seed2 seed3 iterations；第 4 参数设 0 表示自动测定
 # 迭代数使运行时间落在 10~100 秒，满足 CoreMark 1.0 有效结果要求且保持 CRC 校验通过
-coremark 0 0 0x66 0 > "$LOG" 2>&1 || { echo "ERROR: coremark 运行失败，详见 $LOG" >&2; exit 1; }
-END=$(date +%s)
-DUR=$((END - START))
-[ "$DUR" -lt 1 ] && DUR=1
-
-# CoreMark 1.0 : <score> / <compiler> ...
-SCORE=$(sed -n 's/.*CoreMark 1\.0[^(]*:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$LOG" | head -1)
-case "$SCORE" in ''|*[!0-9.]*) SCORE=0 ;; esac
+# 若开机瞬间系统时钟尚未稳定，会测出 10938 秒 / 10.97 分这种假结果；
+# 这里做合理性校验（双核 A53@1.3G 正常 >=1000 分、耗时 <=120 秒），异常则重跑一次。
+SCORE=0
+DUR=0
+for TRY in 1 2; do
+  START=$(date +%s)
+  coremark 0 0 0x66 0 > "$LOG" 2>&1 || { echo "ERROR: coremark 运行失败，详见 $LOG" >&2; exit 1; }
+  END=$(date +%s)
+  DUR=$((END - START))
+  [ "$DUR" -lt 1 ] && DUR=1
+  SCORE=$(sed -n 's/.*CoreMark 1\.0[^(]*:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$LOG" | head -1)
+  case "$SCORE" in ''|*[!0-9.]*) SCORE=0 ;; esac
+  VALID=$(awk -v s="$SCORE" -v d="$DUR" 'BEGIN{print (s>=1000 && d<=120) ? 1 : 0}')
+  [ "$VALID" = 1 ] && break
+  [ "$TRY" = 1 ] && sleep 5
+done
+[ "$VALID" = 1 ] || { echo "ERROR: CoreMark 结果异常（score=$SCORE, seconds=$DUR），未写入缓存" >&2; exit 1; }
 
 # 从编译日志中提取实际线程数（MULTITHREAD=N），缺省 2
 THREADS=$(sed -n 's/.*MULTITHREAD=\([0-9][0-9]*\).*/\1/p' "$LOG" | head -1)
@@ -42,7 +50,7 @@ case "$THREADS" in ''|*[!0-9]*) THREADS=2 ;; esac
 [ "$THREADS" -ge 1 ] || THREADS=2
 
 FREQ=$(sed -n 's/.*"freq_label":"\([^"]*\)".*/\1/p' "$STATUS" 2>/dev/null | head -1)
-[ -n "$FREQ" ] || FREQ="1600 MHz (BL2 固定)"
+[ -n "$FREQ" ] || FREQ="1300 MHz (BL2 固定)"
 TEMP=$(sed -n 's/.*"temp_c":\([0-9.]*\).*/\1/p' "$STATUS" 2>/dev/null | head -1)
 [ -n "$TEMP" ] || TEMP=null
 
