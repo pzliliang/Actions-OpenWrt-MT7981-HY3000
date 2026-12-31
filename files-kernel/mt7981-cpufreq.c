@@ -22,6 +22,7 @@
 #include <linux/compiler.h>
 #include <linux/cpufreq.h>
 #include <linux/cpumask.h>
+#include <linux/errno.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -61,7 +62,7 @@ static void __iomem *con0_reg;
 static void __iomem *con1_reg;
 
 /* 650 / 975 / 1300 MHz at POSDIV=1: pcw = mhz * 2^(25+1) / 40 */
-static const struct cpufreq_frequency_table mt7981_freq_table[] = {
+static struct cpufreq_frequency_table mt7981_freq_table[] = {
 	{ .driver_data = 0x82000000U, .frequency = 1300000 },
 	{ .driver_data = 0x61800000U, .frequency = 975000 },
 	{ .driver_data = 0x41000000U, .frequency = 650000 },
@@ -76,7 +77,7 @@ static inline bool valid_pcw(u32 pcw)
 static __always_inline u64 counter(void)
 {
 	u64 v;
-	asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v) : : "memory");
+	asm volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(v) : : "memory");
 	return v;
 }
 
@@ -248,7 +249,8 @@ static int mt7981_cpufreq_init(struct cpufreq_policy *policy)
 {
 	cpumask_copy(policy->cpus, cpu_possible_mask);
 	/* ARMPLL relock + stop_machine takes ~200 us; avoid excessive transitions */
-	return cpufreq_generic_init(policy, mt7981_freq_table, 500000);
+	cpufreq_generic_init(policy, mt7981_freq_table, 500000);
+	return 0;
 }
 
 static struct cpufreq_driver mt7981_cpufreq_driver = {
