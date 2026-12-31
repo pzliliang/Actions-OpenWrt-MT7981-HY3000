@@ -30,8 +30,8 @@ env:
   CLEAN_WORKFLOW_RUNS: 'false'
   TZ: Asia/Shanghai
   # CPU 频率（MHz）：固定原厂 1300 上限，不再提供 BL2 超频选项（1.6G BL2 已证实变砖）。
-  # MT7981 驱动仅探测 armpll 并记录频率，不注册 cpufreq，稳定运行原厂 1300 MHz（不超频、不运行时调频）；
-  # 此前注册 cpufreq 的 r29 在实机进入 init 后概率性挂死，故改用安全版。
+  # MT7981 驱动通过 stop_machine 先切备用时钟再改 ARMPLL，实现 650/975/1300 MHz 按负载动态调频
+  # （默认 ondemand，上限 1300 MHz 不超频）；寄存器基线校验不通过则不注册 cpufreq，退回固定 1300 MHz。
   CPU_OC_MHZ: ${{ inputs.cpu_oc || '1300' }}
 jobs:
   build:
@@ -314,7 +314,7 @@ jobs:
           echo "    PassWall2（sing-box）、EasyTier v2.7.2、Samba4 局域网共享、时间管控、CoreMark 跑分"
           echo
           echo "固件：仅发布 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar），其他机型已剔除。"
-          echo "BL2：不随 Release 发布 preloader.bin，保持原厂 1.3 GHz；内核仅探测 armpll 不注册 cpufreq，CPU 固定 1300 MHz（不超频、不运行时调频）。"
+          echo "BL2：不随 Release 发布 preloader.bin，保持原厂 1.3 GHz；内核安全 ARMPLL 驱动提供 650/975/1300 MHz 按负载动态调频（默认 ondemand，上限 1300 MHz 不超频）。"
           echo
           echo "⚠️ 安全提醒（按需求设置的保守/开放默认）：Wi-Fi 双频均为开放网络 SSID 'Openwrt'、无密码，"
           echo "   root 默认空密码。任何能连入该 Wi-Fi 的设备都可直接以 root 登录路由器并访问局域网共享。"

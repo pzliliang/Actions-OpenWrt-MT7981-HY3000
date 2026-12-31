@@ -447,9 +447,10 @@ grep -q '(2400 - 2483.5 @ 40), (25)' "$REGDB_PKG/patches/001-hy3000-cn-txpower-u
   || { echo "ERROR: regdb 补丁缺失" >&2; exit 1; }
 echo "双频功率解限补丁已写入 wireless-regdb/patches（须实机 iw reg get 核对加载生效）"
 
-# 16b. MT7981 安全版驱动：主线 6.12 无 MT7981 cpufreq 驱动；注入的驱动仅探测
-#      armpll 并记录频率，不注册 cpufreq（r29 注册后实机概率性挂死），
-#      CPU 保持原厂 BL2 固定 1300 MHz，不超频、不运行时调频。
+# 16b. MT7981 安全动态调频驱动：主线 6.12 无 MT7981 cpufreq 驱动；注入的驱动
+#      通过 stop_machine 先将 CPU 切到备用时钟，再安全改写 ARMPLL PCW，
+#      提供 650/975/1300 MHz 按负载调频（默认 ondemand，上限 1300 MHz 不超频）。
+#      寄存器基线只读校验不通过时不注册 cpufreq，安全退回 BL2 固定 1300 MHz。
 #     注意：diy-part2.sh 在 make defconfig 前执行，此时内核源码尚未解压，
 #      因此必须以 target/linux/mediatek/patches-6.12/ 补丁形式注入，由构建系统在
 #      内核解压后自动应用（补丁已在 Linux 6.12 原文件上干跑校验通过）。
@@ -470,7 +471,7 @@ grep -q '^CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' "$KCFG" \
   || echo 'CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y' >> "$KCFG"
 grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
   || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未写入 $KCFG" >&2; exit 1; }
-echo "MT7981 安全版内核补丁已注入（仅探测 armpll，固定原厂 1300 MHz）"
+echo "MT7981 安全动态调频内核补丁已注入（650/975/1300 MHz，默认 ondemand，上限 1300 MHz）"
 
 # 17. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
 for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \
