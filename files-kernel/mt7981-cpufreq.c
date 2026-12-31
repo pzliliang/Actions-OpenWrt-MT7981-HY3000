@@ -84,7 +84,7 @@ static int __init mt7981_cpufreq_module_init(void)
 	clkspec.np = np;
 	clkspec.args_count = 1;
 	clkspec.args[0] = CLK_APMIXED_ARMPLL;
-	armpll_clk = of_clk_get_from_provider(&clkspec, NULL);
+	armpll_clk = of_clk_get_from_provider(&clkspec);
 	of_node_put(np);
 	if (IS_ERR(armpll_clk)) {
 		pr_err("mt7981-cpufreq: armpll clk not found (%ld)\n", PTR_ERR(armpll_clk));
