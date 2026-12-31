@@ -95,7 +95,11 @@ static void __exit mt7981_cpufreq_module_exit(void)
 	clk_put(armpll_clk);
 }
 
-module_init(mt7981_cpufreq_module_init);
+/* clk-mt7981-apmixed 用 builtin_platform_driver 注册，其 probe 位于 device_initcall；
+ * 本驱动若也用 module_init(device_initcall)，链接顺序在前时 of_clk_get(armpll)
+ * 会因 clock provider 尚未注册而返回 -ENOENT。用 late_initcall 保证在所有
+ * device_initcall 完成后再取 armpll。 */
+late_initcall(mt7981_cpufreq_module_init);
 module_exit(mt7981_cpufreq_module_exit);
 
 MODULE_AUTHOR("WorkBuddy");
