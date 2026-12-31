@@ -64,6 +64,7 @@ static struct cpufreq_driver mt7981_cpufreq_driver = {
 static int __init mt7981_cpufreq_module_init(void)
 {
 	struct device_node *np;
+	struct of_phandle_args clkspec;
 	int ret;
 
 	if (!of_machine_is_compatible("mediatek,mt7981")) {
@@ -77,12 +78,20 @@ static int __init mt7981_cpufreq_module_init(void)
 		return -ENODEV;
 	}
 
-	armpll_clk = of_clk_get(np, CLK_APMIXED_ARMPLL);
+	/* apmixedsys 是 clock provider，其 DT 节点没有 clocks 属性；
+	 * of_clk_get(np, index) 解析 np 的 clocks 属性（取输入时钟），必然返回 -ENOENT。
+	 * 直接构造 phandle spec 向 provider 查询 CLK_APMIXED_ARMPLL。 */
+	clkspec.np = np;
+	clkspec.args_count = 1;
+	clkspec.args[0] = CLK_APMIXED_ARMPLL;
+	armpll_clk = of_clk_get_from_provider(&clkspec, NULL);
 	of_node_put(np);
 	if (IS_ERR(armpll_clk)) {
 		pr_err("mt7981-cpufreq: armpll clk not found (%ld)\n", PTR_ERR(armpll_clk));
 		return PTR_ERR(armpll_clk);
 	}
+	pr_info("mt7981-cpufreq: armpll acquired, rate=%lu Hz\n",
+		clk_get_rate(armpll_clk));
 
 	ret = cpufreq_register_driver(&mt7981_cpufreq_driver);
 	pr_info("mt7981-cpufreq: registered (max 1300 MHz, ret=%d)\n", ret);
