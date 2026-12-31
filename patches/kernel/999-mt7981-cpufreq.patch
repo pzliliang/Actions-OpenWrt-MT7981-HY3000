@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/drivers/cpufreq/mt7981-cpufreq.c
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,120 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * MediaTek MT7981 CPUFreq driver
@@ -68,7 +68,6 @@
 +{
 +	struct device_node *np;
 +	struct of_phandle_args clkspec;
-+	int ret;
 +
 +	if (!of_machine_is_compatible("mediatek,mt7981")) {
 +		pr_err("mt7981-cpufreq: incompatible machine\n");
@@ -96,9 +95,14 @@
 +	pr_info("mt7981-cpufreq: armpll acquired, rate=%lu Hz\n",
 +		clk_get_rate(armpll_clk));
 +
-+	ret = cpufreq_register_driver(&mt7981_cpufreq_driver);
-+	pr_info("mt7981-cpufreq: registered (max 1300 MHz, ret=%d)\n", ret);
-+	return ret;
++	/* MT7981 的 armpll 由 BL2 固定，CPU 自身运行在 armpll 上；
++	 * mtk_pll_set_rate_regs() 直接写 PCW/PCW_CHG 会使 PLL 失锁重锁，
++	 * 在启动早期调用 cpufreq_register_driver -> clk_set_rate 会导致
++	 * CPU 挂死、设备无法上线。默认只做时钟探测，不注册 cpufreq 驱动，
++	 * 保持 BL2 的 1300 MHz 安全频率。 */
++	clk_put(armpll_clk);
++	armpll_clk = NULL;
++	return 0;
 +}
 +
 +static void __exit mt7981_cpufreq_module_exit(void)
