@@ -540,6 +540,7 @@ OpenWrt 官方 `v25.12.7` 主线尚未收录该机型，因此 `diy-part2.sh` �
 - **EasyTier v2.7.2**：集成官方核心（`easytier-core` / `easytier-cli` / `easytier-web`）+ `luci-app-easytier` 面板，可直接在「VPN → EasyTier」配置；`version.mk` 锁定在 v2.7.2。
 - **CPU 温度显示**：主线 6.12 的 `mtk-thermal` 已提供 `/sys/class/thermal/thermal_zone0`，给 LuCI「状态 → 系统」补上 `CPU Temperature` 一行。
 - **CPU 频率选择**：触发构建时在 `cpu_oc` 中选择 1600（默认）/ 1700 / 1800 / 1300 MHz（1300 = 原厂 1.3 GHz）；仅影响 BL2 preloader，不随 sysupgrade 写入。
+- **网络状态 LED**：DTS 将状态灯定义为 `blue:status`（`<&pio 13 GPIO_ACTIVE_LOW>`），红灯 `red:status` 修正为 `GPIO_ACTIVE_LOW`；`/usr/bin/hy3000-net-led`（init 服务 START=96 + wan hotplug）每 5 秒检测 WAN IPv4、默认路由及网关可达性——有网亮蓝灯灭红灯，断网亮红灯灭蓝灯。
 
 **已知边界**：无线使用主线开源 `mt76` 驱动（非 MTK 闭源 `mt_wifi`），LuCI 无线页的功率档位依赖 `iwinfo.txpowerlist`，主线驱动上报与闭源不同；可在「状态 → CPU 跑分与硬件状态」查看 `iw dev <ifname> get txpower` 读数。硬件卸载只覆盖有线 WAN→LAN（Wi-Fi 侧 WED 未启用）；首次刷机前请备份 `factory` 分区，并准备 USB-TTL 救砖手段。MT7981 主线无 cpufreq 动态调频，CPU 频率由 BL2/ARMPLL 固定；本 fork 不发布 HY3000 专用 `preloader.bin`，工作流中的 `cpu_oc` 选项仅供自行构建 BL2 时使用。Full Cone NAT 为 IPv4（固件 IPv4 单栈）；应用分类采用 PPE 端口启发式，真 nDPI 与硬件卸载互斥，未启用。
 

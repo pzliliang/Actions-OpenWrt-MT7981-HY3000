@@ -296,6 +296,9 @@ jobs:
           echo "Philips HY3000 专用固件 · OpenWrt v25.12.7 · MT7981B / eMMC"
           echo
           echo "本轮修复与新增："
+          echo "  - 网络状态 LED：有网亮蓝灯（blue:status / GPIO13），断网亮红灯（red:status / GPIO8）；"
+          echo "    修正 DTS 红灯极性为 GPIO_ACTIVE_LOW、状态灯改名为 blue:status，"
+          echo "    hy3000-net-led 每 5 秒检测 WAN IPv4 + 默认路由 + 网关可达性，wan ifup/ifdown 立即刷新。"
           echo "  - 修复「状态 → IP 流量监控」页面 TypeError（补 var self = this，页面可正常打开）"
           echo "    注意：主线 6.12 mtk_ppe 未导出逐流 MIB 字节计数，entries 的 packets/bytes 仍为 0，"
           echo "    因此速率/流量数字暂不可用；真实流量请查看「状态 → 实时流量」或 nlbwmon，"
