@@ -66,14 +66,16 @@ function is_private(ip,    a) {
     if (a[1] == 192 && a[2] + 0 == 168) return 1
     return 0
 }
-function resolve_app(proto, app, host,    h, i, tail) {
+function resolve_app(proto, app, host,    h) {
     if (app != "" && app != "Unknown" && app != "TODO") return clean(app)
     if (host != "" && host != "Unknown") {
+        # Longest-suffix lookup via hash table (O(labels) instead of O(ndom)).
+        # Narrow domain rules are listed before broad roots in domain_apps.map,
+        # so longest suffix match is equivalent to first-match order.
         h = tolower(host)
-        for (i = 1; i <= ndom; i++) {
-            tail = length(h) - length(ddom[i])
-            if (h == ddom[i] || (tail > 0 && substr(h, tail) == "." ddom[i]))
-                return dapp[i]
+        while (h != "") {
+            if (h in dmap) return dmap[h]
+            sub(/^[^.]+\.?/, "", h)
         }
     }
     if (proto != "" && proto != "Unknown" && proto != "TODO") return clean(proto)
@@ -133,14 +135,11 @@ function handle(s,    cli, rem, sport, dport, proto, app, host, ts, a, key, now,
     if (changed || now - last_flush >= 5) flush(now)
 }
 BEGIN {
-    ndom = 0
     while ((getline line < domains) > 0) {
         if (line ~ /^#/) continue
         split(line, f, /[ \t]+/)
         if (f[1] == "" || f[2] == "") continue
-        ndom++
-        ddom[ndom] = tolower(f[1])
-        dapp[ndom] = f[2]
+        dmap[tolower(f[1])] = f[2]
     }
     close(domains)
     expect = 0; buf = ""; last_flush = 0
