@@ -68,11 +68,24 @@ sample_status() {
         # 无 cpufreq policy 时 armpll 由 BL2 固定，如实标注「固定」，避免误报动态调频
         FREQ_LABEL="${FREQ_MHZ} MHz (固定)"
     fi
+    # 发射功率：iw 6.17 不支持 "dev <ifname> get txpower"，改从 "iw dev" 汇总中
+    # 按 Interface / txpower 配对解析；实机接口名为 phy0-ap0 / phy1-ap0 而非 wlan*。
     WIFI_POWER=""
     if command -v iw >/dev/null 2>&1; then
-        for wif in /sys/class/net/wlan*; do
+        WIFI_POWER=$(iw dev 2>/dev/null | awk '
+            /^[[:space:]]*Interface / { iface = $2 }
+            /^[[:space:]]*txpower / {
+                if (iface != "" && $2 ~ /^[0-9]+(\.[0-9]+)?$/)
+                    out = out (out == "" ? "" : "; ") iface ": " sprintf("%g", $2) " dBm"
+            }
+            END { print out }
+        ')
+    fi
+    # 回退：iwinfo <dev> txpower 列表中带 * 的行是当前生效功率
+    if [ -z "$WIFI_POWER" ] && command -v iwinfo >/dev/null 2>&1; then
+        for wif in /sys/class/net/phy*-ap0 /sys/class/net/wlan*; do
             [ -d "$wif" ] || continue
-            p=$(iw dev "$(basename "$wif")" get txpower 2>/dev/null | awk '/txpower/{print $2}')
+            p=$(iwinfo "$(basename "$wif")" txpower 2>/dev/null | awk '/^\*/{print $2; exit}')
             [ -n "$p" ] && WIFI_POWER="${WIFI_POWER:+${WIFI_POWER}; }$(basename "$wif"): ${p} dBm"
         done
     fi
