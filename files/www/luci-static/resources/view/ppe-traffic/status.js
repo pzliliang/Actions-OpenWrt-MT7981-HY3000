@@ -36,9 +36,11 @@ function fmtBytes(b) {
 	return '%d B'.format(b);
 }
 function fmtRate(m) {
-	m = Number(m) || 0;
-	if (m >= 1) return '%.2f Mbps'.format(m);
-	return '%.0f Kbps'.format(m * 1000);
+	// m 为采集器输出的 Mbps，转换为字节每秒显示（KB/s、MB/s）
+	var b = (Number(m) || 0) * 125000;
+	if (b >= 1048576) return '%.2f MB/s'.format(b / 1048576);
+	if (b >= 1024)    return '%.1f KB/s'.format(b / 1024);
+	return '%.0f B/s'.format(b);
 }
 function bar(pct, color, width) {
 	var p = Math.max(0, Math.min(100, pct || 0));
