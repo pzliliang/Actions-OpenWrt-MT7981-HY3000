@@ -1,0 +1,98 @@
+# SNI / HTTP Host suffix -> application name for first-packet nDPI labels
+# More specific suffixes must appear before broader ones.
+# Consumed by /usr/bin/hy3000-ndpi; edit on router then restart: /etc/init.d/hy3000-ndpi restart
+
+# Tencent / WeChat / QQ
+weixin.qq.com WeChat
+wechat.com WeChat
+wx.qq.com WeChat
+sdkreport.e.qq.com QQ
+qq.com QQ
+gtimg.cn QQ
+qlogo.cn QQ
+qcloud.com TencentCloud
+myqcloud.com TencentCloud
+tencent.com Tencent
+v.qq.com TencentVideo
+y.qq.com QQMusic
+
+# ByteDance / Douyin / Doubao
+douyin.com Douyin
+doubao.com Doubao
+byteoversea.com TikTok
+bytedance.com ByteDance
+bytecdn.cn ByteDance
+ixigua.com Xigua
+tiktok.com TikTok
+
+# Alibaba / Taobao / Alipay
+taobao.com Taobao
+tmall.com Tmall
+alipay.com Alipay
+aliyun.com Aliyun
+alibaba.com Alibaba
+alicdn.com Alibaba
+
+# Baidu / Bilibili / Xiaohongshu / Kuaishou
+baidu.com Baidu
+baidupcs.com BaiduNetdisk
+bilibili.com Bilibili
+bilivideo.com Bilibili
+biliapi.net Bilibili
+xiaohongshu.com Xiaohongshu
+xhscdn.com Xiaohongshu
+kuaishou.com Kuaishou
+kuaishoucdn.com Kuaishou
+
+# JD / PDD / Meituan / Weibo / Zhihu / NetEase
+jd.com JD
+jdcdn.com JD
+pinduoduo.com Pinduoduo
+pddimg.cn Pinduoduo
+meituan.com Meituan
+weibo.com Weibo
+sina.com.cn Sina
+zhihu.com Zhihu
+music.163.com NetEaseMusic
+iqiyi.com iQiyi
+youku.com Youku
+dingtalk.com DingTalk
+feishu.cn Feishu
+larksuite.com Lark
+mihoyo.com MiHoYo
+hoyoverse.com HoYoverse
+xiaomi.com Xiaomi
+mi.com Xiaomi
+workbuddy.cn WorkBuddy
+qh-lb.com 360
+360.cn 360
+
+# International services
+youtube.com YouTube
+google.com Google
+googleapis.com Google
+gstatic.com Google
+github.com GitHub
+githubusercontent.com GitHub
+microsoft.com Microsoft
+live.com Microsoft
+apple.com Apple
+icloud.com Apple
+netflix.com Netflix
+spotify.com Spotify
+discord.com Discord
+discord.gg Discord
+telegram.org Telegram
+zoom.us Zoom
+twitch.tv Twitch
+steam.com Steam
+steamstatic.com Steam
+steamcommunity.com Steam
+cloudflare.com Cloudflare
+amazon.com Amazon
+aws.amazon.com AWS
+facebook.com Facebook
+instagram.com Instagram
+twitter.com Twitter
+x.com X
+openai.com OpenAI

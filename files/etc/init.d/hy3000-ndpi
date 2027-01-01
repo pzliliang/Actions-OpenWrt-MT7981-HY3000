@@ -1,0 +1,24 @@
+#!/bin/sh /etc/rc.common
+# Bridge netifyd (nDPI) first-packet classifications into PPE app_labels.
+
+START=97
+STOP=10
+USE_PROCD=1
+PROG=/usr/bin/hy3000-ndpi
+
+start_service() {
+    [ -x "$PROG" ] || return 0
+    procd_open_instance
+    procd_set_param command "$PROG"
+    procd_set_param respawn 3600 5 0
+    procd_set_param stdout 0
+    procd_set_param stderr 0
+    procd_close_instance
+}
+
+stop_service() {
+    [ -f /var/run/hy3000-ndpi.pids ] && {
+        kill $(cat /var/run/hy3000-ndpi.pids) 2>/dev/null
+        rm -f /var/run/hy3000-ndpi.pids
+    }
+}

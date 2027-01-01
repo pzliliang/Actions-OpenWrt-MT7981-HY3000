@@ -1,0 +1,6 @@
+#!/bin/sh
+# Enable first-packet nDPI classification (netifyd) and the PPE label bridge.
+# netifyd uses passive libpcap capture, so PPE hardware offload remains active.
+/etc/init.d/netifyd enable
+/etc/init.d/hy3000-ndpi enable
+exit 0

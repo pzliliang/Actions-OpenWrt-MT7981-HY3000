@@ -1,0 +1,174 @@
+#!/bin/sh
+# First-packet nDPI classification bridge for MT798x PPE traffic accounting.
+# Consumes JSON flow events from netifyd's UNIX socket and writes
+# "<client_ip> <remote_ip> <service_port> <app_name>" labels consumed by
+# /usr/share/ppe-traffic/collect.awk. Passive libpcap capture: no forwarding
+# interception, so PPE hardware offload stays active for classified flows.
+
+SOCK=/var/run/netifyd/netifyd.sock
+LABELS=/etc/ppe-traffic/app_labels
+DOMAINS=/usr/share/ppe-traffic/domain_apps.map
+FIFO=/tmp/hy3000-ndpi.fifo
+PIDS=/var/run/hy3000-ndpi.pids
+TTL=1800
+
+cleanup() {
+    [ -n "${SOCAT_PID:-}" ] && kill "$SOCAT_PID" 2>/dev/null
+    [ -n "${AWK_PID:-}" ] && kill "$AWK_PID" 2>/dev/null
+    rm -f "$PIDS"
+    exit 0
+}
+trap cleanup TERM INT
+
+mkdir -p /etc/ppe-traffic
+[ -p "$FIFO" ] || mkfifo "$FIFO"
+: > "$LABELS.tmp" && mv -f "$LABELS.tmp" "$LABELS"
+
+LAN_IP=$(ip -4 addr show dev br-lan 2>/dev/null | awk '/inet /{split($2,a,"/"); print a[1]; exit}')
+
+while true; do
+    [ -S "$SOCK" ] || { sleep 2; continue; }
+    socat -u UNIX-CONNECT:"$SOCK" STDOUT > "$FIFO" 2>/dev/null &
+    SOCAT_PID=$!
+    awk \
+        -v labels="$LABELS" -v domains="$DOMAINS" -v ttl="$TTL" -v lan_ip="$LAN_IP" '
+function jstr(s, key,    p, v) {
+    p = index(s, "\"" key "\":\"")
+    if (!p) return ""
+    v = substr(s, p + length(key) + 4)
+    if (v !~ /^[^"]*"/) return ""
+    sub(/".*/, "", v)
+    return v
+}
+function jnum(s, key,    p, v) {
+    p = index(s, "\"" key "\":")
+    if (!p) return ""
+    v = substr(s, p + length(key) + 3)
+    sub(/[,}].*/, "", v)
+    return v
+}
+function clean(s) {
+    if (s ~ /^netify\./) {
+        sub(/^netify\./, "", s)
+        s = toupper(substr(s, 1, 1)) substr(s, 2)
+    }
+    gsub(/[ \t\r\n]+/, "_", s)
+    return s
+}
+function is_private(ip,    a) {
+    if (index(ip, ":") > 0) {
+        ip = tolower(ip)
+        return (ip ~ /^(fd|fc)/ || ip ~ /^fe80:/)
+    }
+    split(ip, a, ".")
+    if (a[1] == 10) return 1
+    if (a[1] == 172 && a[2] + 0 >= 16 && a[2] + 0 <= 31) return 1
+    if (a[1] == 192 && a[2] + 0 == 168) return 1
+    return 0
+}
+function resolve_app(proto, app, host,    h, i, tail) {
+    if (app != "" && app != "Unknown" && app != "TODO") return clean(app)
+    if (host != "" && host != "Unknown") {
+        h = tolower(host)
+        for (i = 1; i <= ndom; i++) {
+            tail = length(h) - length(ddom[i])
+            if (h == ddom[i] || (tail > 0 && substr(h, tail) == "." ddom[i]))
+                return dapp[i]
+        }
+    }
+    if (proto != "" && proto != "Unknown" && proto != "TODO") return clean(proto)
+    return ""
+}
+function flush(now,    k, p, out) {
+    out = labels ".tmp"
+    for (k in label_app) {
+        split(k, p, SUBSEP)
+        if (label_app[k] != "" && now - label_ts[k] <= ttl)
+            print p[1], p[2], p[3], label_app[k] > out
+    }
+    close(out)
+    system("mv -f " out " " labels)
+    for (k in lan_ts)
+        if (now - lan_ts[k] > 120) { delete lan_ts[k]; delete lan_client[k] }
+    for (k in wan_ts)
+        if (now - wan_ts[k] > 120) { delete wan_ts[k]; delete wan_app[k] }
+    last_flush = now
+}
+function handle(s,    cli, rem, sport, dport, proto, app, host, ts, a, key, now, internal, lk, chosen) {
+    if (index(s, "\"type\":\"flow\"") == 0) return
+    internal = (index(s, "\"internal\":true") > 0)
+    cli = tolower(jstr(s, "local_ip"))
+    rem = tolower(jstr(s, "other_ip"))
+    sport = jnum(s, "local_port")
+    dport = jnum(s, "other_port")
+    if (cli == "" || rem == "" || rem == cli) return
+    if (sport !~ /^[0-9]+$/ || dport !~ /^[0-9]+$/) return
+    if (is_private(rem) || rem ~ /^ff/ || rem ~ /^2(2[4-9]|3[0-9])\./) return
+    ts = jnum(s, "first_seen_at") + 0
+    now = int((ts > 1000000000000 ? ts : systime() * 1000) / 1000)
+    # Pre-NAT client port and remote endpoint are identical on br-lan and wan.
+    key = rem "|" (dport + 0) "|" (sport + 0)
+    proto = jstr(s, "detected_protocol_name")
+    app = jstr(s, "detected_application_name")
+    host = jstr(s, "host_server_name")
+    a = resolve_app(proto, app, host)
+    if (a == "") return
+
+    if (internal) {
+        if (cli == lan_ip || cli ~ /^fe80:/) return
+        lan_client[key] = cli
+        lan_ts[key] = now
+        chosen = (key in wan_app && now - wan_ts[key] <= 120) ? wan_app[key] : a
+    } else {
+        # WAN-side capture carries most SNI / DNS-derived application names.
+        wan_app[key] = a
+        wan_ts[key] = now
+        if (!(key in lan_client) || now - lan_ts[key] > 120) return
+        chosen = a
+    }
+    lk = lan_client[key] SUBSEP rem SUBSEP (dport + 0)
+    changed = (!(lk in label_app) || label_app[lk] != chosen)
+    label_app[lk] = chosen
+    label_ts[lk] = now
+    if (changed || now - last_flush >= 5) flush(now)
+}
+BEGIN {
+    ndom = 0
+    while ((getline line < domains) > 0) {
+        if (line ~ /^#/) continue
+        split(line, f, /[ \t]+/)
+        if (f[1] == "" || f[2] == "") continue
+        ndom++
+        ddom[ndom] = tolower(f[1])
+        dapp[ndom] = f[2]
+    }
+    close(domains)
+    expect = 0; buf = ""; last_flush = 0
+}
+/^\{"length": *[0-9]+\}$/ {
+    expect = $0
+    sub(/.*: */, "", expect)
+    expect += 0
+    buf = ""
+    next
+}
+expect > 0 {
+    buf = (buf == "" ? "" : "\n") $0
+    if (length(buf) + 1 >= expect) {
+        handle(buf)
+        expect = 0; buf = ""
+    }
+    next
+}
+END {
+    if (last_flush > 0) flush(int(systime()))
+}
+' < "$FIFO" &
+    AWK_PID=$!
+    echo "$SOCAT_PID $AWK_PID" > "$PIDS"
+    wait "$AWK_PID" 2>/dev/null
+    kill "$SOCAT_PID" 2>/dev/null
+    wait "$SOCAT_PID" 2>/dev/null
+    rm -f "$PIDS"
+    sleep 2
+done
