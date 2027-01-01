@@ -64,9 +64,10 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null).then(parseJSON),
-			L.resolveDefault(this.callHostHints(), {})
+			L.resolveDefault(this.callHostHints(), {}),
+			L.resolveDefault(fs.read('/etc/ppe-traffic/host_aliases'), '')
 		]).then(function(res) {
-			return { data: res[0], hints: res[1] || {} };
+			return { data: res[0], hints: res[1] || {}, aliases: res[2] || '' };
 		});
 	},
 
@@ -74,13 +75,14 @@ return view.extend({
 		var self = this;
 		var data = payload && payload.data;
 		this._hints = (payload && payload.hints) || {};
+		this._aliases = (payload && payload.aliases) || '';
 		this._paused = false;
 		this._last = data;
 
 		var box = E('div', { 'class': 'cbi-section' });
 		var info = E('div', { 'class': 'alert-message' }, [
 			E('strong', _('硬件加速流量统计')), ': ',
-			_('PPE 硬件流表 MIB 与 conntrack 计数互补采集，与硬件流量分载（HW Offload / Full Cone NAT）完全兼容，不绕过硬件加速；客户端名称来自 DHCP / 主机名映射。'),
+			_('PPE 硬件流表 MIB 与 conntrack 计数互补采集，与硬件流量分载（HW Offload / Full Cone NAT）完全兼容，不绕过硬件加速；客户端名称来自 DHCP / mDNS，静态 IP 可在 /etc/ppe-traffic/host_aliases 自定义。'),
 			E('br'),
 			_('应用分类优先使用首包 nDPI 标签，未识别时回退端口启发式规则（可编辑 /usr/share/ppe-traffic/apps.map 与 domain_apps.map）。')
 		]);
@@ -150,6 +152,10 @@ return view.extend({
 			(h.ipaddrs || []).forEach(function(ip) {
 				if (!names[ip]) names[ip] = String(h.name).replace(/\.lan$/i, '');
 			});
+		});
+		String(self._aliases || '').split(/\r?\n/).forEach(function(line) {
+			var m = line.replace(/^\s*#.*$/, '').match(/^\s*([0-9a-fA-F:.]+)\s+(\S+)/);
+			if (m) names[m[1]] = m[2];
 		});
 
 		var maxRate = 0;
