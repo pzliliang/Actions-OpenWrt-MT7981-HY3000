@@ -152,8 +152,8 @@ jobs:
           && [ -f feeds/luci/applications/luci-app-firewall/patches/001-add-fullcone-options.patch ] \
           || { echo "::error::Full Cone NAT 补丁未完整应用"; exit 1; }
         echo "✅ Full Cone NAT（SONiC）内核 / firewall4 / LuCI 补丁已应用"
-        grep -q 'CPU 温度' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
-          && grep -q 'CPU 频率' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
+        grep -Fq 'CPU \u6e29\u5ea6' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
+          && grep -Fq 'CPU \u9891\u7387' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
           || { echo "::error::LuCI CPU 温度/频率中文显示补丁未应用"; exit 1; }
         grep -q '(MT7981)' feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js \
           || { echo "::error::状态页架构 MT7981 补丁未应用"; exit 1; }
