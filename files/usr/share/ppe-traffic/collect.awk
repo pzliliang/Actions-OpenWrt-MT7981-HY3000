@@ -12,6 +12,11 @@ function is_private(ip,    a) {
     return 0
 }
 
+# WAN 口本身也会拿到私网地址（如 192.168.123.x），不能当作 LAN 客户端统计
+function is_client(ip) {
+    return (is_private(ip) && (wan_ip == "" || ip != wan_ip))
+}
+
 function classify(port,    i) {
     for (i = 1; i <= nrules; i++) {
         if (port >= rmin[i] && port <= rmax[i]) return rname[i]
@@ -52,9 +57,10 @@ phase == "cur" {
     state = $2
     if (idx !~ /^[0-9a-fA-F]+$/) next
     if (state == "INV") next
-    orig = ""; bv = 0
+    orig = ""; newt = ""; bv = 0
     for (i = 1; i <= NF; i++) {
         if (substr($i, 1, 5) == "orig=") orig = substr($i, 6)
+        else if (substr($i, 1, 4) == "new=") newt = substr($i, 5)
         else if (substr($i, 1, 6) == "bytes=") bv = substr($i, 7) + 0
     }
     if (orig == "") next
@@ -69,9 +75,20 @@ phase == "cur" {
     split(ends[1], sp, ":")
     split(ends[2], dp, ":")
     src = sp[1]; dst = dp[1]; dport = dp[2] + 0
-    if (is_private(src)) client = src
-    else if (is_private(dst)) client = dst
-    else next
+    client = ""
+    if (is_client(src)) client = src
+    else if (is_client(dst)) client = dst
+    else if (newt != "") {
+        # 入向 PPE 表项的 orig 是已 SNAT 后的 WAN 地址，真实 LAN 客户端在 new= 中
+        split(newt, nends, "->")
+        if (length(nends) >= 2) {
+            split(nends[1], nsp, ":")
+            split(nends[2], ndp, ":")
+            if (is_client(nsp[1])) client = nsp[1]
+            else if (is_client(ndp[1])) client = ndp[1]
+        }
+    }
+    if (client == "") next
 
     cl_active[client]++
 
@@ -83,7 +100,12 @@ phase == "cur" {
     }
     if (delta <= 0) next
 
-    app = classify(dport)
+    # 入向表项的目的端口是 LAN 客户端源端口，真实服务端口应取 orig 的源端口
+    service_port = dport
+    if (!is_client(src) && !is_private(src) && (wan_ip == "" || dst == wan_ip))
+        service_port = sp[2] + 0
+
+    app = classify(service_port)
     mb = delta * 8 / (interval + 0) / 1000000
 
     cl_delta[client] += delta

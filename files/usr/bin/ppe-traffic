@@ -102,6 +102,10 @@ sample() {
     mkdir -p "$STATE_DIR" || return 1
     ensure_debugfs || return 1
     DATE=$(date +%F)
+    # 取默认路由出口的本机 IP，供 collect.awk 排除 WAN 口地址（避免把 WAN IP 误统计为 LAN 客户端）
+    WAN_IF=$(ip -4 route show default 2>/dev/null | awk '/dev /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+    WAN_IP=""
+    [ -n "$WAN_IF" ] && WAN_IP=$(ip -4 addr show dev "$WAN_IF" 2>/dev/null | awk '/inet /{split($2,a,"/"); print a[1]; exit}')
     {
         echo "===APPS==="
         cat "$APPS"
@@ -122,7 +126,8 @@ sample() {
         echo "===EMA==="
         [ -f "$STATE_DIR/ema" ] && cat "$STATE_DIR/ema"
     } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
-            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -f "$AWK" > "$OUT.tmp" \
+            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -v wan_ip="${WAN_IP:-}" \
+            -f "$AWK" > "$OUT.tmp" \
         && mv -f "$OUT.tmp" "$OUT"
 
     BASELINE=0
