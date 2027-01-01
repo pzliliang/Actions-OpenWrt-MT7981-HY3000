@@ -328,7 +328,7 @@ echo "EasyTier 已锁定到 ${EASYTIER_VER}"
 #     会被拒绝；改由 ppe-traffic 采集器把温度/频率写入普通文件 /tmp/hy3000_status.json，
 #     CoreMark 分数由开机自启脚本写入 /tmp/hy3000_coremark.json，ACL 均只授权普通文件。
 STATUS_JS=feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
-if [ -f "$STATUS_JS" ] && ! grep -q 'CPU Temperature' "$STATUS_JS"; then
+if [ -f "$STATUS_JS" ] && ! grep -q 'hy3000_status.json' "$STATUS_JS"; then
   python3 - "$STATUS_JS" <<'PY'
 import re, sys
 p = sys.argv[1]
@@ -350,9 +350,9 @@ inject = ("if (_st && _st.temp_c != null) {\n"
           "\t\tvar _wt = '';\n"
           "\t\tif (_st.wifi0_temp_c != null) _wt += ' \\u00b7 Wi-Fi 2.4G ' + _st.wifi0_temp_c + ' \\u00b0C';\n"
           "\t\tif (_st.wifi1_temp_c != null) _wt += ' \\u00b7 Wi-Fi 5G ' + _st.wifi1_temp_c + ' \\u00b0C';\n"
-          "\t\tfields.push(_('CPU Temperature'), _st.temp_c + ' \\u00b0C' + _wt);\n"
+          "\t\tfields.push('CPU \\u6e29\\u5ea6', _st.temp_c + ' \\u00b0C' + _wt);\n"
           "\t\t}\n"
-          "\t\tif (_st && _st.freq_label) fields.push(_('CPU Frequency'), _st.freq_label);\n")
+          "\t\tif (_st && _st.freq_label) fields.push('CPU \\u9891\\u7387', _st.freq_label);\n")
 s2, n2 = re.subn(r"(\s*)var\s+table\s*=\s*E\('table',\s*\{\s*'class':\s*'table'\s*\}\);",
                  lambda m: m.group(1) + inject + m.group(1) + m.group(0).lstrip(),
                  s1b, count=1)

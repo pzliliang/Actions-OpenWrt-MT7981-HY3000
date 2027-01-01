@@ -6,7 +6,7 @@
 
 config ppe_traffic 'general'
 	option enabled '1'
-	option interval '2'
+	option interval '5'
 EOF
 }
 # PPE 计数依赖 netfilter 硬件流卸载产生 BND 表项（否则表中只有 UNB，计数恒为 0）。
