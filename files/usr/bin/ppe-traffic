@@ -24,36 +24,11 @@ ensure_debugfs() {
     return 0
 }
 
-sample() {
-    mkdir -p "$STATE_DIR" || return 1
-    ensure_debugfs || return 1
-    DATE=$(date +%F)
-    UPDATED=$(date +%s)
-    {
-        echo "===APPS==="
-        cat "$APPS"
-        echo "===PREV==="
-        [ -f "$STATE_DIR/snapshot" ] && cat "$STATE_DIR/snapshot"
-        echo "===CURRENT==="
-        for f in /sys/kernel/debug/ppe*/entries; do
-            [ -f "$f" ] && cat "$f"
-        done
-        echo "===COUNTERS==="
-        [ -f "$STATE_DIR/counters" ] && cat "$STATE_DIR/counters"
-        echo "===DAILY==="
-        [ -f "$STATE_DIR/daily_$DATE" ] && cat "$STATE_DIR/daily_$DATE"
-        echo "===APPC==="
-        [ -f "$STATE_DIR/app_counters" ] && cat "$STATE_DIR/app_counters"
-        echo "===APPD==="
-        [ -f "$STATE_DIR/app_daily_$DATE" ] && cat "$STATE_DIR/app_daily_$DATE"
-        echo "===EMA==="
-        [ -f "$STATE_DIR/ema" ] && cat "$STATE_DIR/ema"
-    } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
-            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -f "$AWK" > "$OUT.tmp" \
-        && mv -f "$OUT.tmp" "$OUT"
-
-    # 顺带采集 CPU 温度 / 频率与无线发射功率到普通文件，供 LuCI 状态页读取，
-    # 规避新版 rpcd 对 /sys/class/thermal 符号链接的 realpath 二次 ACL 校验。
+# 采集 CPU 温度 / 频率与无线发射功率到普通文件，供 LuCI 状态页读取，
+# 规避新版 rpcd 对 /sys/class/thermal 符号链接的 realpath 二次 ACL 校验。
+# 必须在 awk 汇总 PPE 计数器之前调用：awk 会短暂拉高 CPU 负载，
+# ondemand 立即升频，之后再读频率会把空闲主频误报成 1300 MHz。
+sample_status() {
     TEMP_C=""
     if [ -r /sys/class/thermal/thermal_zone0/temp ]; then
         TEMP_RAW=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
@@ -64,13 +39,17 @@ sample() {
     fi
     FREQ_MHZ=0
     FREQ_LABEL=""
-    if [ -r /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq ]; then
-        F_RAW=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null)
+    # 优先读 cpuinfo_cur_freq（驱动 .get() 直接读 ARMPLL_CON1 硬件寄存器），
+    # 再回退到 scaling_cur_freq（策略缓存值）。
+    for f in /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_cur_freq \
+             /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq; do
+        [ -r "$f" ] || continue
+        F_RAW=$(cat "$f" 2>/dev/null)
         case "$F_RAW" in
-            ''|*[!0-9]*) FREQ_MHZ=0 ;;
-            *) FREQ_MHZ=$((F_RAW / 1000)) ;;
+            ''|*[!0-9]*) ;;
+            *) FREQ_MHZ=$((F_RAW / 1000)); break ;;
         esac
-    fi
+    done
     case "$FREQ_MHZ" in ''|*[!0-9]*) FREQ_MHZ=0 ;; esac
     if [ "$FREQ_MHZ" -gt 0 ]; then
         FREQ_LABEL="${FREQ_MHZ} MHz (实时)"
@@ -115,6 +94,37 @@ sample() {
     printf '{"temp_c":%s,"freq_mhz":%d,"freq_label":"%s","wifi_txpower":"%s","wifi0_temp_c":%s,"wifi1_temp_c":%s,"updated":%d}\n' \
         "${TEMP_C:-null}" "$FREQ_MHZ" "$FREQ_LABEL" "$WIFI_POWER" "$WIFI_TEMP0" "$WIFI_TEMP1" "$UPDATED" \
         > /tmp/hy3000_status.json.tmp && mv -f /tmp/hy3000_status.json.tmp /tmp/hy3000_status.json
+}
+
+sample() {
+    UPDATED=$(date +%s)
+    sample_status
+    mkdir -p "$STATE_DIR" || return 1
+    ensure_debugfs || return 1
+    DATE=$(date +%F)
+    {
+        echo "===APPS==="
+        cat "$APPS"
+        echo "===PREV==="
+        [ -f "$STATE_DIR/snapshot" ] && cat "$STATE_DIR/snapshot"
+        echo "===CURRENT==="
+        for f in /sys/kernel/debug/ppe*/entries; do
+            [ -f "$f" ] && cat "$f"
+        done
+        echo "===COUNTERS==="
+        [ -f "$STATE_DIR/counters" ] && cat "$STATE_DIR/counters"
+        echo "===DAILY==="
+        [ -f "$STATE_DIR/daily_$DATE" ] && cat "$STATE_DIR/daily_$DATE"
+        echo "===APPC==="
+        [ -f "$STATE_DIR/app_counters" ] && cat "$STATE_DIR/app_counters"
+        echo "===APPD==="
+        [ -f "$STATE_DIR/app_daily_$DATE" ] && cat "$STATE_DIR/app_daily_$DATE"
+        echo "===EMA==="
+        [ -f "$STATE_DIR/ema" ] && cat "$STATE_DIR/ema"
+    } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
+            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -f "$AWK" > "$OUT.tmp" \
+        && mv -f "$OUT.tmp" "$OUT"
+
     BASELINE=0
     find "$STATE_DIR" -name 'daily_*' -mtime +35 -delete 2>/dev/null
     find "$STATE_DIR" -name 'app_daily_*' -mtime +35 -delete 2>/dev/null
