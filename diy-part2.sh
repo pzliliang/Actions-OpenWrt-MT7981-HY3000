@@ -5,6 +5,8 @@
 #       以及 CT3003 的 ubootmod/FIT 设备定义与升级路径
 # 执行目录：OpenWrt 源码根目录
 #
+# 0. 统一 .config 换行符（Windows 上传的 CRLF 会让 ^CONFIG_...$ 校验失败，Kconfig 也会跳过整行）
+sed -i 's/\r$//' .config
 # 1. 默认主题改为 Vantage（LuCI 集合包默认依赖 bootstrap，替换成 vantage）
 find feeds/luci/collections -name Makefile -exec sed -i 's/luci-theme-bootstrap/luci-theme-vantage/g' {} \;
 # 2. 时区改为中国标准时间（默认 GMT0，不装 zonename 会显示 UTC）
