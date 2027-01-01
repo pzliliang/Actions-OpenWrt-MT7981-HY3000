@@ -1,10 +1,33 @@
-# POSIX awk (busybox compatible) - PPE hardware flow accounting collector
-# Input sections (in order): ===APPS===, ===PREV===, ===CURRENT===, ===COUNTERS===,
-# ===DAILY===, ===APPC===, ===APPD===, ===EMA===
+# POSIX awk (busybox compatible) - PPE hardware MIB flow accounting collector
+# Input sections (in order): ===APPS===, ===LABELS===, ===PREV===, ===CURRENT===,
+# ===COUNTERS===, ===DAILY===, ===APPC===, ===APPD===, ===EMA===
 # Output: JSON on stdout; state files written directly to state_dir.
+#
+# Each /sys/kernel/debug/ppe0/entries line carries a hardware MIB counter
+# (packets=, bytes=) plus the orig=/new= 5-tuple pair. A bidirectional WAN
+# connection occupies two PPE entries (outbound and inbound), each counting
+# its own direction; aggregating delta bytes per (idx|orig) recovers the real
+# per-client and per-application traffic without touching conntrack accounting.
+
+# Parse "ip:port" into ep["ip"] and ep["port"]; IPv6 uses the last colon.
+function endpoint(s, ep,    i, c) {
+    if (s == "") return 0
+    c = 0
+    for (i = length(s); i >= 1; i--) {
+        if (substr(s, i, 1) == ":") { c = i; break }
+    }
+    if (!c) return 0
+    ep["ip"] = substr(s, 1, c - 1)
+    ep["port"] = substr(s, c + 1) + 0
+    return 1
+}
 
 function is_private(ip,    a) {
-    if (index(ip, ":") > 0) return 0
+    if (index(ip, ":") > 0) {
+        # IPv6 ULA (fc00::/7) only; link-local (fe80::/10) is skipped to
+        # avoid listing the same LAN device twice (IPv4 + fe80 address).
+        return (ip ~ /^(fd|fc|FD|FC)/)
+    }
     split(ip, a, ".")
     if (a[1] == 10) return 1
     if (a[1] == 172 && a[2] + 0 >= 16 && a[2] + 0 <= 31) return 1
@@ -12,9 +35,11 @@ function is_private(ip,    a) {
     return 0
 }
 
-# WAN 口本身也会拿到私网地址（如 192.168.123.x），不能当作 LAN 客户端统计
+# Exclude WAN interface address and upstream gateway: both are private on
+# some setups (e.g. 192.168.123.x) but are not LAN clients.
 function is_client(ip) {
-    return (is_private(ip) && (wan_ip == "" || ip != wan_ip))
+    if (ip == "" || ip == wan_ip || ip == gw_ip) return 0
+    return is_private(ip)
 }
 
 function classify(port,    i) {
@@ -24,12 +49,22 @@ function classify(port,    i) {
     return "OTHER"
 }
 
+# Optional application label from first-packet DPI (client, remote, service_port)
+function app_for(client, remote, port) {
+    if (label_count > 0) {
+        k = client SUBSEP remote SUBSEP port
+        if (k in app_label) return app_label[k]
+    }
+    return classify(port)
+}
+
 function num(x) { return sprintf("%.0f", x + 0) }
 function rate(x) { return sprintf("%.2f", x + 0) }
 
-BEGIN { phase = ""; nrules = 0 }
+BEGIN { phase = ""; nrules = 0; label_count = 0 }
 
 /^===APPS===$/     { phase = "apps"; next }
+/^===LABELS===$/   { phase = "labels"; next }
 /^===PREV===$/     { phase = "prev"; next }
 /^===CURRENT===$/  { phase = "cur"; next }
 /^===COUNTERS===$/ { phase = "cnt"; next }
@@ -44,6 +79,13 @@ phase == "apps" {
     rname[nrules] = $1
     rmin[nrules] = $2 + 0
     rmax[nrules] = $3 + 0
+    next
+}
+
+phase == "labels" {
+    if ($1 ~ /^#/ || NF < 4) next
+    app_label[$1 SUBSEP $2 SUBSEP ($3 + 0)] = $4
+    label_count++
     next
 }
 
@@ -66,46 +108,63 @@ phase == "cur" {
     if (orig == "") next
     key = idx "|" orig
     snap[key] = bv
-    flows++
-
+    table_entries++
     if (baseline) next
 
-    split(orig, ends, "->")
-    if (length(ends) < 2) next
-    split(ends[1], sp, ":")
-    split(ends[2], dp, ":")
-    src = sp[1]; dst = dp[1]; dport = dp[2] + 0
-    client = ""
-    if (is_client(src)) client = src
-    else if (is_client(dst)) client = dst
-    else if (newt != "") {
-        # 入向 PPE 表项的 orig 是已 SNAT 后的 WAN 地址，真实 LAN 客户端在 new= 中
-        split(newt, nends, "->")
-        if (length(nends) >= 2) {
-            split(nends[1], nsp, ":")
-            split(nends[2], ndp, ":")
-            if (is_client(nsp[1])) client = nsp[1]
-            else if (is_client(ndp[1])) client = ndp[1]
-        }
-    }
-    if (client == "") next
-
-    cl_active[client]++
-
+    # MIB delta: a negative jump means the PPE entry was rebound and its
+    # counter reset, so the current value is the new accumulation.
     if (key in prev) {
         delta = bv - prev[key]
-        if (delta < 0) delta = 0
+        if (delta < 0) delta = bv
     } else {
         delta = bv
     }
     if (delta <= 0) next
 
-    # 入向表项的目的端口是 LAN 客户端源端口，真实服务端口应取 orig 的源端口
-    service_port = dport
-    if (!is_client(src) && !is_private(src) && (wan_ip == "" || dst == wan_ip))
-        service_port = sp[2] + 0
+    split(orig, ends, "->")
+    if (length(ends) < 2) next
+    if (!endpoint(ends[1], sp) || !endpoint(ends[2], dp)) next
+    src = sp["ip"]; sport = sp["port"]
+    dst = dp["ip"]; dport = dp["port"]
 
-    app = classify(service_port)
+    client = ""
+    remote = ""
+    service_port = dport
+
+    if (is_client(src)) {
+        # Outbound: orig is the LAN client -> remote service
+        client = src
+        remote = dst
+    } else if (is_client(dst)) {
+        # Inbound: orig is remote -> WAN IP (post-SNAT); real LAN client
+        # and original destination port are in new= / orig source port.
+        client = dst
+        remote = src
+        service_port = sport
+        if (newt != "") {
+            split(newt, nends, "->")
+            if (length(nends) >= 2 && endpoint(nends[2], ndp) && is_client(ndp["ip"]))
+                client = ndp["ip"]
+        }
+    } else if (newt != "") {
+        # Fallback: resolve the LAN side from new= when orig has no client
+        split(newt, nends, "->")
+        if (length(nends) >= 2) {
+            if (endpoint(nends[1], nsp) && is_client(nsp["ip"])) {
+                client = nsp["ip"]
+                remote = dst
+                service_port = sport
+            } else if (endpoint(nends[2], ndp) && is_client(ndp["ip"])) {
+                client = ndp["ip"]
+                remote = src
+                service_port = sport
+            }
+        }
+    }
+    if (client == "") next
+
+    active_flows++
+    app = app_for(client, remote, service_port)
     mb = delta * 8 / (interval + 0) / 1000000
 
     cl_delta[client] += delta
@@ -177,8 +236,9 @@ END {
 
     # JSON output (clients sorted by rate desc, apps by rate desc)
     printf "{\"ok\":true,\"updated\":%d,\"interval\":%d,\"hw_offload\":true," \
-           "\"flows\":%d,\"rate\":%s,\"today\":%s,\"total\":%s,\"clients\":[", \
-           updated, interval, flows, rate(tot_rate), num(tot_today), num(tot_all)
+           "\"flows\":%d,\"table_entries\":%d,\"rate\":%s,\"today\":%s,\"total\":%s,\"clients\":[", \
+           updated, interval, active_flows + 0, table_entries + 0, \
+           rate(tot_rate), num(tot_today), num(tot_all)
 
     for (i = 1; i <= ncl; i++) {
         bestj = i
@@ -194,7 +254,7 @@ END {
         printf "%s{\"ip\":\"%s\",\"rate\":%s,\"today\":%s,\"total\":%s,\"flows\":%d,\"apps\":[", \
               (i > 1 ? "," : ""), ip, rate(ip in cl_rate ? cl_rate[ip] : 0), \
               num(ip in day ? day[ip] : 0), num(ip in cnt ? cnt[ip] : 0), \
-              (ip in cl_active ? cl_active[ip] : 0)
+              (ip in cl_flows ? cl_flows[ip] : 0)
         na = 0; cl_inst = 0
         for (k in cl_app_delta) {
             split(k, ka, SUBSEP)

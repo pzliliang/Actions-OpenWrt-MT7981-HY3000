@@ -8,6 +8,9 @@ STATE_DIR=/etc/ppe-traffic
 OUT=/tmp/ppe_traffic.json
 AWK=/usr/share/ppe-traffic/collect.awk
 APPS=/usr/share/ppe-traffic/apps.map
+# Optional first-packet DPI labels: "<client_ip> <remote_ip> <service_port> <app_name>"
+# Written by a future nDPI classifier; empty file falls back to apps.map port rules.
+LABELS=/etc/ppe-traffic/app_labels
 
 [ -f /etc/config/ppe_traffic ] && config_load ppe_traffic
 config_get INTERVAL general interval 2
@@ -115,13 +118,18 @@ sample() {
     mkdir -p "$STATE_DIR" || return 1
     ensure_debugfs || return 1
     DATE=$(date +%F)
-    # 取默认路由出口的本机 IP，供 collect.awk 排除 WAN 口地址（避免把 WAN IP 误统计为 LAN 客户端）
-    WAN_IF=$(ip -4 route show default 2>/dev/null | awk '/dev /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+    # 取默认路由出口的本机 IP 与上游网关 IP，供 collect.awk 排除
+    # （两者在光猫级联场景都可能是 192.168.x 私网地址，不能当作 LAN 客户端）
+    DEFAULT_ROUTE=$(ip -4 route show default 2>/dev/null | head -1)
+    WAN_IF=$(printf '%s\n' "$DEFAULT_ROUTE" | awk '/dev /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
     WAN_IP=""
     [ -n "$WAN_IF" ] && WAN_IP=$(ip -4 addr show dev "$WAN_IF" 2>/dev/null | awk '/inet /{split($2,a,"/"); print a[1]; exit}')
+    GW_IP=$(printf '%s\n' "$DEFAULT_ROUTE" | awk '/via /{print $3; exit}')
     {
         echo "===APPS==="
         cat "$APPS"
+        echo "===LABELS==="
+        [ -f "$LABELS" ] && cat "$LABELS"
         echo "===PREV==="
         [ -f "$STATE_DIR/snapshot" ] && cat "$STATE_DIR/snapshot"
         echo "===CURRENT==="
@@ -139,7 +147,8 @@ sample() {
         echo "===EMA==="
         [ -f "$STATE_DIR/ema" ] && cat "$STATE_DIR/ema"
     } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
-            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" -v wan_ip="${WAN_IP:-}" \
+            -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" \
+            -v wan_ip="${WAN_IP:-}" -v gw_ip="${GW_IP:-}" \
             -f "$AWK" > "$OUT.tmp" \
         && mv -f "$OUT.tmp" "$OUT"
 
@@ -163,7 +172,8 @@ case "${1:-daemon}" in
         cat "$OUT"
         ;;
     reset)
-        rm -f "$STATE_DIR/counters" "$STATE_DIR/app_counters" "$STATE_DIR/ema"
+        # 同时清 snapshot，避免把 PPE 已有 MIB 累计值一次性灌入新统计
+        rm -f "$STATE_DIR/snapshot" "$STATE_DIR/counters" "$STATE_DIR/app_counters" "$STATE_DIR/ema"
         rm -f "$STATE_DIR"/daily_* "$STATE_DIR"/app_daily_*
         echo "PPE traffic counters cleared."
         ;;
