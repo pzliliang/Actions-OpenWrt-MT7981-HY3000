@@ -300,6 +300,14 @@ EOF
 chmod 755 files/etc/uci-defaults/99-fullcone
 echo "Full Cone NAT（SONiC）内核 / nftables / firewall4 / LuCI 补丁已应用"
 
+# 10b. 时间管控与 PPE 硬件卸载兼容：受控 MAC 打 ct mark 排除 flow offload，
+#      并在 chain forward 的 established accept 之前阻断到期/时段外客户端，
+#      避免已卸载旧流绕过时段规则。须在 001-sonic-fullcone.patch 之后应用。
+cp "$BASE/patches/firewall4/002-hy3000-access-control.patch" package/network/config/firewall4/patches/
+grep -q 'ac_managed_macs' package/network/config/firewall4/patches/002-hy3000-access-control.patch \
+  || { echo "ERROR: 时间管控 PPE 兼容补丁缺失" >&2; exit 1; }
+echo "时间管控 PPE 兼容补丁已应用"
+
 # 11. EasyTier 最新版（v2.7.2）：核心二进制 + LuCI 管理面板
 #     EasyTier/luci-app-easytier 的 easytier/Makefile 从官方 Release 下载预编译核心
 #     （easytier-linux-aarch64-v2.7.2.zip），无需在 Actions 里交叉编译 Rust。
@@ -389,8 +397,9 @@ done
 echo "EasyTier / LuCI / kmod-tun / rpcd-mod-file 选包校验通过"
 
 # 14. PPE 硬件加速 IP 流量统计 / 实时流量监控 / 应用分类审计
-#     数据来自 /sys/kernel/debug/ppe0/entries 的硬件 MIB 计数（与 HW Offload / Full Cone 共存），
-#     不依赖 conntrack；LuCI「状态 → IP 流量监控」展示 per-IP 实时速率、日/累计流量和端口级应用审计。
+#     数据来自 /sys/kernel/debug/ppe0/entries 的硬件 MIB 计数与 conntrack 计数互补
+#     （覆盖 PPE debugfs 未导出的 Wi-Fi 流），与 HW Offload / Full Cone 共存；
+#     LuCI「状态 → IP 流量监控」展示 per-IP 主机名、实时速率、日/累计流量和应用分布。
 for f in usr/bin/ppe-traffic \
          usr/share/ppe-traffic/collect.awk \
          usr/share/ppe-traffic/apps.map \
@@ -406,7 +415,9 @@ done
 for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
          usr/bin/hy3000-coremark etc/init.d/hy3000-coremark \
          etc/uci-defaults/99-root-no-password \
-         etc/uci-defaults/99-hy3000-share etc/uci-defaults/99-hy3000-txpower; do
+         etc/uci-defaults/99-hy3000-share etc/uci-defaults/99-hy3000-txpower \
+         usr/sbin/hy3000-access-control etc/init.d/hy3000-access-control \
+         etc/uci-defaults/99-hy3000-access-control; do
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done

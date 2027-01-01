@@ -1,6 +1,7 @@
 # POSIX awk (busybox compatible) - PPE hardware MIB flow accounting collector
-# Input sections (in order): ===APPS===, ===LABELS===, ===PREV===, ===CURRENT===,
-# ===COUNTERS===, ===DAILY===, ===APPC===, ===APPD===, ===EMA===
+# Input sections (in order): ===APPS===, ===LABELS===, ===CTMAP===, ===PREV===,
+# ===CTPREV===, ===CTACCT===, ===CURRENT===, ===COUNTERS===, ===DAILY===,
+# ===APPC===, ===APPD===, ===EMA===
 # Output: JSON on stdout; state files written directly to state_dir.
 #
 # Each /sys/kernel/debug/ppe0/entries line carries a hardware MIB counter
@@ -22,24 +23,16 @@ function endpoint(s, ep,    i, c) {
     return 1
 }
 
-function is_private(ip,    a) {
-    if (index(ip, ":") > 0) {
-        # IPv6 ULA (fc00::/7) only; link-local (fe80::/10) is skipped to
-        # avoid listing the same LAN device twice (IPv4 + fe80 address).
-        return (ip ~ /^(fd|fc|FD|FC)/)
-    }
-    split(ip, a, ".")
-    if (a[1] == 10) return 1
-    if (a[1] == 172 && a[2] + 0 >= 16 && a[2] + 0 <= 31) return 1
-    if (a[1] == 192 && a[2] + 0 == 168) return 1
-    return 0
-}
-
-# Exclude WAN interface address and upstream gateway: both are private on
-# some setups (e.g. 192.168.123.x) but are not LAN clients.
+# Only addresses on the configured LAN subnet count as clients. Upstream
+# routers frequently use private WAN addresses (e.g. 192.168.123.x), so a
+# generic RFC1918 test would misclassify WAN-side hosts as LAN clients.
 function is_client(ip) {
-    if (ip == "" || ip == wan_ip || ip == gw_ip) return 0
-    return is_private(ip)
+    if (ip == "" || ip == wan_ip || ip == gw_ip || ip == lan_ip) return 0
+    if (index(ip, ":") > 0) {
+        # IPv6 ULA seen in conntrack on the LAN side only
+        return (ip in ct_v6)
+    }
+    return (substr(ip, 1, length(lan_prefix)) == lan_prefix)
 }
 
 function classify(port,    i) {
@@ -61,11 +54,28 @@ function app_for(client, remote, port) {
 function num(x) { return sprintf("%.0f", x + 0) }
 function rate(x) { return sprintf("%.2f", x + 0) }
 
+function account(client, remote, service_port, delta,    app, mb) {
+    if (client == "" || delta <= 0) return
+    active_flows++
+    app = app_for(client, remote, service_port)
+    mb = delta * 8 / (interval + 0) / 1000000
+    cl_delta[client] += delta
+    cl_flows[client]++
+    cl_app_delta[client SUBSEP app] += delta
+    cl_app_mb[client SUBSEP app] += mb
+    ap_delta[app] += delta
+    ap_mb[app] += mb
+    tot_delta += delta
+}
+
 BEGIN { phase = ""; nrules = 0; label_count = 0 }
 
 /^===APPS===$/     { phase = "apps"; next }
 /^===LABELS===$/   { phase = "labels"; next }
+/^===CTMAP===$/    { phase = "ctmap"; next }
 /^===PREV===$/     { phase = "prev"; next }
+/^===CTPREV===$/   { phase = "ctprev"; next }
+/^===CTACCT===$/   { phase = "ctacct"; next }
 /^===CURRENT===$/  { phase = "cur"; next }
 /^===COUNTERS===$/ { phase = "cnt"; next }
 /^===DAILY===$/    { phase = "day"; next }
@@ -89,8 +99,49 @@ phase == "labels" {
     next
 }
 
+# conntrack-derived LAN client map:
+#   full <remote_ip> <remote_port> <client_port> <client_ip>
+#   port <client_port> <client_ip>          (only when unique)
+#   v6   <lan_ipv6>
+# PPE debugfs entries can show orig= and new= from unrelated flows (stale or
+# rebound slots), so the LAN side of inbound flows is resolved via conntrack
+# rather than trusting new= blindly.
+phase == "ctmap" {
+    if ($1 == "full" && NF >= 5) {
+        ct_full[$2 SUBSEP ($3 + 0) SUBSEP ($4 + 0)] = $5
+    } else if ($1 == "port" && NF >= 3) {
+        ct_port[($2 + 0)] = $3
+    } else if ($1 == "v6" && NF >= 2) {
+        ct_v6[$2] = 1
+    }
+    next
+}
+
 phase == "prev" {
     if (NF >= 2) prev[$1] = $2 + 0
+    next
+}
+
+phase == "ctprev" {
+    if (NF >= 2) ct_prev[$1] = $2 + 0
+    next
+}
+
+# conntrack accounting delta for flows not exported by PPE debugfs
+phase == "ctacct" {
+    if (NF < 5) next
+    cl = $1; key = $2; bv = $3 + 0; sp = $4 + 0; remote = $5
+    if (!is_client(cl)) next
+    ckey = cl "|" key
+    ct_snap[ckey] = bv
+    if (baseline) next
+    if (ckey in ct_prev) {
+        delta = bv - ct_prev[ckey]
+        if (delta < 0) delta = bv
+    } else {
+        delta = bv
+    }
+    account(cl, remote, sp, delta)
     next
 }
 
@@ -136,45 +187,29 @@ phase == "cur" {
         client = src
         remote = dst
     } else if (is_client(dst)) {
-        # Inbound: orig is remote -> WAN IP (post-SNAT); real LAN client
-        # and original destination port are in new= / orig source port.
+        # Inbound: orig is remote -> LAN client (no NAT)
         client = dst
         remote = src
         service_port = sport
-        if (newt != "") {
-            split(newt, nends, "->")
-            if (length(nends) >= 2 && endpoint(nends[2], ndp) && is_client(ndp["ip"]))
-                client = ndp["ip"]
-        }
-    } else if (newt != "") {
-        # Fallback: resolve the LAN side from new= when orig has no client
-        split(newt, nends, "->")
-        if (length(nends) >= 2) {
-            if (endpoint(nends[1], nsp) && is_client(nsp["ip"])) {
-                client = nsp["ip"]
-                remote = dst
-                service_port = sport
-            } else if (endpoint(nends[2], ndp) && is_client(ndp["ip"])) {
-                client = ndp["ip"]
-                remote = src
-                service_port = sport
-            }
+    } else if (dst == wan_ip) {
+        # Inbound after SNAT/MASQUERADE: orig is remote:remote_port ->
+        # WAN_IP:client_port. Resolve the real LAN client via conntrack;
+        # never trust new= alone (PPE debugfs may pair orig= and new= from
+        # unrelated slots, which previously attributed all clients to one IP).
+        ck = src SUBSEP sport SUBSEP dport
+        if (ck in ct_full) {
+            client = ct_full[ck]
+            remote = src
+            service_port = sport
+        } else if ((dport + 0) in ct_port) {
+            client = ct_port[(dport + 0)]
+            remote = src
+            service_port = sport
         }
     }
     if (client == "") next
 
-    active_flows++
-    app = app_for(client, remote, service_port)
-    mb = delta * 8 / (interval + 0) / 1000000
-
-    cl_delta[client] += delta
-    cl_flows[client]++
-    cl_app_delta[client SUBSEP app] += delta
-    cl_app_mb[client SUBSEP app] += mb
-
-    ap_delta[app] += delta
-    ap_mb[app] += mb
-    tot_delta += delta
+    account(client, remote, service_port, delta)
     next
 }
 
@@ -228,6 +263,7 @@ END {
 
     # Persist state
     for (k in snap) print k "\t" num(snap[k]) > (state_dir "/snapshot")
+    for (k in ct_snap) print k "\t" num(ct_snap[k]) > (state_dir "/ct_snapshot")
     for (ip in cnt) print ip "\t" num(cnt[ip]) > (state_dir "/counters")
     for (ip in day) print ip "\t" num(day[ip]) > (state_dir "/daily_" date)
     for (app in apc) print app "\t" num(apc[app]) > (state_dir "/app_counters")

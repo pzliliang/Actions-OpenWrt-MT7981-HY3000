@@ -10,7 +10,8 @@
 				"/sys/devices/virtual/thermal/thermal_zone0/temp": [ "read" ]
 			},
 			"ubus": {
-				"file": [ "read" ]
+				"file": [ "read" ],
+				"luci-rpc": [ "getHostHints" ]
 			}
 		}
 	}

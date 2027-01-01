@@ -112,12 +112,85 @@ sample_status() {
         > /tmp/hy3000_status.json.tmp && mv -f /tmp/hy3000_status.json.tmp /tmp/hy3000_status.json
 }
 
+# Build LAN-client mapping from conntrack. PPE debugfs entries can pair orig=
+# with new= from unrelated slots, so inbound post-NAT flows must be resolved
+# back to the real LAN client through the conntrack tuple.
+ctmap() {
+    awk '
+    /^ipv4/ {
+        src = ""; dst = ""; sport = ""; dport = ""
+        for (i = 1; i <= NF; i++) {
+            if (substr($i, 1, 4) == "src=" && src == "") src = substr($i, 5)
+            else if (substr($i, 1, 4) == "dst=" && dst == "") dst = substr($i, 5)
+            else if (substr($i, 1, 6) == "sport=" && sport == "") sport = substr($i, 7)
+            else if (substr($i, 1, 6) == "dport=" && dport == "") dport = substr($i, 7)
+        }
+        if (src != "" && substr(src, 1, length(lp)) == lp && src != lip) {
+            print "full " dst " " dport " " sport " " src
+            if (!(sport in seen)) seen[sport] = src
+            else if (seen[sport] != src) seen[sport] = "CONFLICT"
+        }
+    }
+    /^ipv6/ {
+        src = ""
+        for (i = 1; i <= NF; i++) {
+            if (substr($i, 1, 4) == "src=") { src = substr($i, 5); break }
+        }
+        if (src ~ /^(fd|fc|FD|FC)/) print "v6 " src
+    }
+    END {
+        for (p in seen)
+            if (seen[p] != "CONFLICT") print "port " p " " seen[p]
+    }
+    ' lp="$LAN_PREFIX" lip="$LAN_IP" /proc/net/nf_conntrack 2>/dev/null
+}
+
+# Software conntrack accounting for flows that never appear in PPE debugfs
+# (e.g. Wi-Fi clients whose flows are offloaded through a different path).
+# Output: <client>\t<flow_key>\t<bytes>\t<service_port>\t<remote_ip>
+ctacct() {
+    awk -v lp="$LAN_PREFIX" -v lip="$LAN_IP" '
+    /^ipv4|^ipv6/ {
+        proto = $2; src = ""; dst = ""; sport = ""; dport = ""
+        b1 = 0; b2 = 0; bc = 0
+        for (i = 1; i <= NF; i++) {
+            if (substr($i, 1, 4) == "src=" && src == "") src = substr($i, 5)
+            else if (substr($i, 1, 4) == "dst=" && dst == "") dst = substr($i, 5)
+            else if (substr($i, 1, 6) == "sport=" && sport == "") sport = substr($i, 7)
+            else if (substr($i, 1, 6) == "dport=" && dport == "") dport = substr($i, 7)
+            else if (substr($i, 1, 6) == "bytes=") {
+                if (bc == 0) b1 = substr($i, 7) + 0; else b2 = substr($i, 7) + 0
+                bc++
+            }
+        }
+        client = ""; remote = ""; sp = dport
+        if (index(src, ":") == 0 && substr(src, 1, length(lp)) == lp && src != lip) {
+            client = src; remote = dst
+        } else if (index(dst, ":") == 0 && substr(dst, 1, length(lp)) == lp && dst != lip) {
+            client = dst; remote = src; sp = sport
+        } else if (src ~ /^(fd|fc|FD|FC)/) {
+            client = src; remote = dst
+        } else if (dst ~ /^(fd|fc|FD|FC)/) {
+            client = dst; remote = src; sp = sport
+        }
+        if (client == "" || bc == 0) next
+        bv = b1 + b2
+        if (bv <= 0) next
+        key = proto "," src "," sport "," dst "," dport
+        print client "\t" key "\t" bv "\t" sp "\t" remote
+    }
+    ' /proc/net/nf_conntrack 2>/dev/null
+}
+
 sample() {
     UPDATED=$(date +%s)
     sample_status
     mkdir -p "$STATE_DIR" || return 1
     ensure_debugfs || return 1
     DATE=$(date +%F)
+    LAN_ADDR=$(uci -q get network.lan.ipaddr 2>/dev/null || echo 192.168.10.1/24)
+    LAN_IP=${LAN_ADDR%%/*}
+    LAN_PREFIX=${LAN_IP%.*}.
     # 取默认路由出口的本机 IP 与上游网关 IP，供 collect.awk 排除
     # （两者在光猫级联场景都可能是 192.168.x 私网地址，不能当作 LAN 客户端）
     DEFAULT_ROUTE=$(ip -4 route show default 2>/dev/null | head -1)
@@ -130,8 +203,14 @@ sample() {
         cat "$APPS"
         echo "===LABELS==="
         [ -f "$LABELS" ] && cat "$LABELS"
+        echo "===CTMAP==="
+        ctmap
         echo "===PREV==="
         [ -f "$STATE_DIR/snapshot" ] && cat "$STATE_DIR/snapshot"
+        echo "===CTPREV==="
+        [ -f "$STATE_DIR/ct_snapshot" ] && cat "$STATE_DIR/ct_snapshot"
+        echo "===CTACCT==="
+        ctacct
         echo "===CURRENT==="
         for f in /sys/kernel/debug/ppe*/entries; do
             [ -f "$f" ] && cat "$f"
@@ -149,6 +228,7 @@ sample() {
     } | awk -v state_dir="$STATE_DIR" -v date="$DATE" -v updated="$UPDATED" \
             -v interval="$INTERVAL" -v baseline="${BASELINE:-0}" \
             -v wan_ip="${WAN_IP:-}" -v gw_ip="${GW_IP:-}" \
+            -v lan_ip="${LAN_IP:-}" -v lan_prefix="${LAN_PREFIX:-}" \
             -f "$AWK" > "$OUT.tmp" \
         && mv -f "$OUT.tmp" "$OUT"
 
@@ -173,7 +253,7 @@ case "${1:-daemon}" in
         ;;
     reset)
         # 同时清 snapshot，避免把 PPE 已有 MIB 累计值一次性灌入新统计
-        rm -f "$STATE_DIR/snapshot" "$STATE_DIR/counters" "$STATE_DIR/app_counters" "$STATE_DIR/ema"
+        rm -f "$STATE_DIR/snapshot" "$STATE_DIR/ct_snapshot" "$STATE_DIR/counters" "$STATE_DIR/app_counters" "$STATE_DIR/ema"
         rm -f "$STATE_DIR"/daily_* "$STATE_DIR"/app_daily_*
         echo "PPE traffic counters cleared."
         ;;

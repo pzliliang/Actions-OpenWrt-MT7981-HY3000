@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+# Schedule-aware access control daemon (PPE HFO compatible)
+START=71
+STOP=10
+
+PROG=/usr/sbin/hy3000-access-control
+PIDFILE=/var/run/hy3000-access-control.pid
+
+start() {
+	local pid
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
+	$PROG >/dev/null 2>&1 &
+}
+
+stop() {
+	local pid
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	[ -n "$pid" ] && kill "$pid" 2>/dev/null
+	rm -f "$PIDFILE"
+}

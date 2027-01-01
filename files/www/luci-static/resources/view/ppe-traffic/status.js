@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require fs';
+'require rpc';
 
 var APP_META = {
 	HTTPS:  ['HTTPS / 加密网页', '#2b8cbe'],
@@ -54,23 +55,34 @@ function parseJSON(raw) {
 return view.extend({
 	title: _('IP 流量监控'),
 
+	callHostHints: rpc.declare({
+		object: 'luci-rpc',
+		method: 'getHostHints',
+		expect: { '': {} }
+	}),
+
 	load: function() {
-		return L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null).then(parseJSON);
+		return Promise.all([
+			L.resolveDefault(fs.read('/tmp/ppe_traffic.json'), null).then(parseJSON),
+			L.resolveDefault(this.callHostHints(), {})
+		]).then(function(res) {
+			return { data: res[0], hints: res[1] || {} };
+		});
 	},
 
-	render: function(data) {
+	render: function(payload) {
 		var self = this;
+		var data = payload && payload.data;
+		this._hints = (payload && payload.hints) || {};
 		this._paused = false;
 		this._last = data;
 
 		var box = E('div', { 'class': 'cbi-section' });
 		var info = E('div', { 'class': 'alert-message' }, [
 			E('strong', _('硬件加速流量统计')), ': ',
-			_('数据来自 MTK PPE 硬件流表（/sys/kernel/debug/ppe0/entries），与硬件流量分载（HW Offload / Full Cone NAT）完全兼容，不绕过硬件加速。'),
+			_('PPE 硬件流表 MIB 与 conntrack 计数互补采集，与硬件流量分载（HW Offload / Full Cone NAT）完全兼容，不绕过硬件加速；客户端名称来自 DHCP / 主机名映射。'),
 			E('br'),
-			_('注意：OpenWrt 25.12 主线 6.12 mtk_ppe 未导出逐流 MIB 字节计数，entries 中 packets/bytes 恒为 0；因此当前仅展示活跃硬件流条目数，速率与流量统计需等待内核 accounting 补丁或软件计数方案。'),
-			E('br'),
-			_('应用分类基于目的端口启发式规则（可编辑 /usr/share/ppe-traffic/apps.map）；总流量可参考「状态 → 实时流量」或 nlbwmon。')
+			_('应用分类优先使用首包 nDPI 标签，未识别时回退端口启发式规则（可编辑 /usr/share/ppe-traffic/apps.map 与 domain_apps.map）。')
 		]);
 		box.appendChild(info);
 
@@ -131,6 +143,15 @@ return view.extend({
 		this._kpi.total.textContent = fmtBytes(d.total);
 		this._kpi.flows.textContent = String(d.flows || 0);
 
+		var names = {};
+		Object.keys(self._hints || {}).forEach(function(mac) {
+			var h = self._hints[mac] || {};
+			if (!h.name) return;
+			(h.ipaddrs || []).forEach(function(ip) {
+				if (!names[ip]) names[ip] = String(h.name).replace(/\.lan$/i, '');
+			});
+		});
+
 		var maxRate = 0;
 		(d.clients || []).forEach(function(c) { maxRate = Math.max(maxRate, Number(c.rate) || 0); });
 		var head = E('tr', { 'class': 'tr' }, [
@@ -149,8 +170,12 @@ return view.extend({
 					'style': 'background:%s;color:#fff;margin-right:4px;padding:1px 6px;border-radius:3px;font-size:11px'.format(appColor(a.name))
 				}, '%s %s'.format(appName(a.name), fmtRate(a.rate)));
 			});
+			var ipCell = [E('div', {}, c.ip)];
+			if (names[c.ip]) {
+				ipCell.push(E('div', { 'style': 'font-size:11px;font-weight:400;opacity:.75' }, names[c.ip]));
+			}
 			rows.push(E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td left', 'style': 'font-weight:600' }, c.ip),
+				E('td', { 'class': 'td left', 'style': 'font-weight:600' }, ipCell),
 				E('td', { 'class': 'td' }, [
 					E('div', {}, fmtRate(c.rate)),
 					bar(maxRate > 0 ? (Number(c.rate) || 0) * 100 / maxRate : 0, '#2b8cbe', 100)

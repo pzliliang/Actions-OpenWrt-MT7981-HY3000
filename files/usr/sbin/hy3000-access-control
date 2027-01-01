@@ -1,0 +1,185 @@
+#!/bin/sh
+# Access control scheduler compatible with PPE hardware flow offload.
+#
+# Upstream luci-app-access-control stores per-client schedules (start_time,
+# stop_time, weekdays) in /etc/config/firewall and relies on fw4 "meta hour"
+# rules in forward_lan, which are bypassed by hardware-offloaded PPE flows and
+# by the earlier "ct state established accept" rule in chain forward.
+#
+# This daemon:
+#  1. Maintains ac_managed_macs (all clients with ac_enabled=1) so fw4 never
+#     offloads their flows to PPE (ct mark bit 0x10000000).
+#  2. Maintains ac_blocked_macs (clients currently inside their blocking
+#     schedule, without an active ticket) and rejects them in chain forward
+#     before "ct state established accept", killing existing established
+#     connections immediately when a schedule begins.
+#  3. Restarts the firewall whenever the managed/blocked sets change so any
+#     hardware-offloaded flow created before access control was enabled is
+#     evicted from the PPE flowtable.
+#  4. Preserves the original ticket (ac_suspend) expiry behaviour.
+
+CTMARK=0x10000000
+SET_MANAGED=ac_managed_macs
+SET_BLOCKED=ac_blocked_macs
+STATE_FILE=/tmp/hy3000_ac_state
+PIDFILE=/var/run/hy3000-access-control.pid
+
+trap 'exit 0' TERM INT
+if [ -f "$PIDFILE" ]; then
+	old_pid=$(cat "$PIDFILE" 2>/dev/null)
+	if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && kill -0 "$old_pid" 2>/dev/null; then
+		exit 0
+	fi
+fi
+echo "$$" > "$PIDFILE"
+
+to_sec() {
+	local v="$1" h m s
+	[ -z "$v" ] && { echo 0; return; }
+	h=${v%%:*}
+	m=${v#*:}
+	case "$m" in
+		*:*) s=${m#*:}; m=${m%%:*} ;;
+		*) s=0 ;;
+	esac
+	h=$(echo "$h" | sed 's/^0*//')
+	m=$(echo "$m" | sed 's/^0*//')
+	s=$(echo "$s" | sed 's/^0*//')
+	[ -z "$h" ] && h=0
+	[ -z "$m" ] && m=0
+	[ -z "$s" ] && s=0
+	echo $((h * 3600 + m * 60 + s))
+}
+
+norm_mac() {
+	echo "$1" | tr 'A-Z' 'a-z' | tr '-' ':'
+}
+
+valid_mac() {
+	case "$1" in
+		??:??:??:??:??:??) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+in_schedule() {
+	local sec="$1" now_sec="$2" wd="$3"
+	local start_s stop_s weekdays wd_name
+	start_s=$(to_sec "$(uci -q get "firewall.$sec.start_time")")
+	stop_s=$(to_sec "$(uci -q get "firewall.$sec.stop_time")")
+	weekdays=$(uci -q get "firewall.$sec.weekdays")
+	start_raw=$(uci -q get "firewall.$sec.start_time")
+	stop_raw=$(uci -q get "firewall.$sec.stop_time")
+	[ -z "$start_raw" ] && start_s=""
+	[ -z "$stop_raw" ] && stop_s=""
+
+	if [ -n "$weekdays" ]; then
+		wd_name=$(echo "Sun Mon Tue Wed Thu Fri Sat" | awk -v n="$wd" '{print $(n+1)}')
+		case " $weekdays " in
+			*" $wd_name "*) ;;
+			*) return 1 ;;
+		esac
+	fi
+
+	if [ -z "$start_s" ] && [ -z "$stop_s" ]; then
+		return 0
+	elif [ -n "$start_s" ] && [ -z "$stop_s" ]; then
+		[ "$now_sec" -ge "$start_s" ] && return 0
+		return 1
+	elif [ -z "$start_s" ] && [ -n "$stop_s" ]; then
+		[ "$now_sec" -le "$stop_s" ] && return 0
+		return 1
+	else
+		if [ "$start_s" -le "$stop_s" ]; then
+			[ "$now_sec" -ge "$start_s" ] && [ "$now_sec" -le "$stop_s" ] && return 0
+		else
+			{ [ "$now_sec" -ge "$start_s" ] || [ "$now_sec" -le "$stop_s" ]; } && return 0
+		fi
+		return 1
+	fi
+}
+
+apply_set() {
+	local name="$1"; shift
+	nft flush set inet fw4 "$name" 2>/dev/null || return 1
+	if [ "$#" -gt 0 ]; then
+		local list=""
+		for m in "$@"; do
+			[ -n "$list" ] && list="$list, "
+			list="${list}${m}"
+		done
+		nft add element inet fw4 "$name" "{ $list }" 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+main() {
+	local now now_sec wd general_enabled sections sec ac_enabled enabled mac
+	local susp active_ticket uci_changed=0
+	local managed="" blocked="" cur_state prev_state=""
+
+	now=$(date +%s)
+	now_sec=$(to_sec "$(date +%H:%M:%S)")
+	wd=$(date +%w)
+	general_enabled=$(uci -q get access_control.general.enabled)
+
+	sections=$(uci show firewall 2>/dev/null | sed -n "s/^firewall\.\([^.][^.]*\)\.ac_enabled=.*/\1/p" | sort -u)
+
+	for sec in $sections; do
+		ac_enabled=$(uci -q get "firewall.$sec.ac_enabled")
+		[ "$ac_enabled" = "1" ] || continue
+		mac=$(norm_mac "$(uci -q get "firewall.$sec.src_mac")")
+		valid_mac "$mac" || continue
+
+		case " $managed " in
+			*" $mac "*) ;;
+			*) managed="${managed}${managed:+ }$mac" ;;
+		esac
+
+		active_ticket=0
+		susp=$(uci -q get "firewall.$sec.ac_suspend")
+		if [ -n "$susp" ]; then
+			if [ "$now" -ge "$susp" ]; then
+				uci set "firewall.$sec.enabled=1"
+				uci -q delete "firewall.$sec.ac_suspend"
+				uci_changed=1
+			else
+				active_ticket=1
+			fi
+		fi
+
+		enabled=$(uci -q get "firewall.$sec.enabled")
+		[ "$general_enabled" = "1" ] || continue
+		[ "$enabled" = "1" ] || continue
+		[ "$active_ticket" -eq 0 ] || continue
+		in_schedule "$sec" "$now_sec" "$wd" || continue
+
+		case " $blocked " in
+			*" $mac "*) ;;
+			*) blocked="${blocked}${blocked:+ }$mac" ;;
+		esac
+	done
+
+	if [ "$uci_changed" -eq 1 ]; then
+		uci commit firewall
+	fi
+
+	cur_state="managed=${managed}|blocked=${blocked}"
+	[ -f "$STATE_FILE" ] && prev_state=$(cat "$STATE_FILE" 2>/dev/null)
+
+	if [ "$cur_state" != "$prev_state" ] || [ "$uci_changed" -eq 1 ]; then
+		# Rebuild the firewall to evict any pre-existing hardware-offloaded
+		# flows from the PPE flowtable before applying the updated sets.
+		/etc/init.d/firewall restart >/dev/null 2>&1
+		# shellcheck disable=SC2086
+		apply_set "$SET_MANAGED" $managed
+		# shellcheck disable=SC2086
+		apply_set "$SET_BLOCKED" $blocked
+		echo "$cur_state" > "$STATE_FILE"
+	fi
+}
+
+while true; do
+	main
+	sleep 5
+done
