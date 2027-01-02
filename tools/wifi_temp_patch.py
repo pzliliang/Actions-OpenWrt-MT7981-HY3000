@@ -75,7 +75,9 @@ def patch_overview(s):
         if not m:
             raise AssertionError('Vantage overview.js cpuTemp anchor not found')
         indent = re.match(r'[ \t]*', s[s.rfind('\n', 0, m.start()) + 1:m.start()]).group(0)
-        repl = cpu_expr + "\n" + indent + "el.cpuTemp.hidden=!_cpuTemps.length;\n" + indent + "txt(el.cpuTemp,_cpuTemps.join(' \\u00b7 '));"
+        # v1.5.3 原锚点包含「var temps = this.st.temps || []」定义，替换时必须保留，
+        # 否则运行时报 ReferenceError: temps is not defined 导致主页打不开
+        repl = "var temps=this.st.temps||[];" + cpu_expr + "\n" + indent + "el.cpuTemp.hidden=!_cpuTemps.length;\n" + indent + "txt(el.cpuTemp,_cpuTemps.join(' \\u00b7 '));"
         s = s[:m.start()] + repl + s[m.end():]
         s = CPU_TITLE_RE.sub(lambda _: "setTitle(el.cpuTemp,_cpuTemps.join('\\n'));", s, count=1)
     # 无线卡片 vt-stats：在「空口时间」后追加对应频段 Wi-Fi 芯片温度

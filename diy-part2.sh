@@ -390,6 +390,14 @@ else
   echo "WARNING: 未找到 tools/wifi_temp_patch.py，Wi-Fi 温度显示未注入" >&2
 fi
 
+# 12c. Mini Disk Manager 菜单从「服务」归入「系统」，与 partexp 一致
+MD_MENU="package/feeds/mini_diskmanager/luci-app-mini-diskmanager/root/usr/share/luci/menu.d/luci-app-mini-diskmanager.json"
+[ -f "$MD_MENU" ] || { echo "ERROR: 缺少 mini-diskmanager 菜单文件" >&2; exit 1; }
+sed -i 's|admin/services/mini-diskmanager|admin/system/mini-diskmanager|g' "$MD_MENU"
+grep -q '"admin/system/mini-diskmanager"' "$MD_MENU" \
+  || { echo "ERROR: mini-diskmanager 菜单迁移失败" >&2; exit 1; }
+echo "磁盘管理（Mini Disk Manager / Partexp）菜单已归入「系统」"
+
 # 13. 新增功能关键符号校验
 for opt in CONFIG_PACKAGE_easytier CONFIG_PACKAGE_luci-app-easytier \
            CONFIG_PACKAGE_kmod-tun CONFIG_PACKAGE_rpcd-mod-file; do
