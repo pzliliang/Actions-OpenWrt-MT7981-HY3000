@@ -411,7 +411,10 @@ for f in usr/bin/ppe-traffic \
          etc/uci-defaults/99-hy3000-txpower \
          usr/share/luci/menu.d/luci-app-ppe-traffic.json \
          usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
-         www/luci-static/resources/view/ppe-traffic/status.js; do
+         usr/share/luci/menu.d/luci-app-sing-box.json \
+         usr/share/rpcd/acl.d/luci-app-sing-box.json \
+         www/luci-static/resources/view/ppe-traffic/status.js \
+         www/luci-static/resources/view/sing-box/general.js; do
   [ -f "files/$f" ] || { echo "ERROR: PPE 流量监控缺少 files/$f" >&2; exit 1; }
 done
 for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
@@ -434,6 +437,12 @@ done
 grep -q '^CONFIG_PACKAGE_rpcd-mod-file=y' .config \
   || { echo "ERROR: rpcd-mod-file 未选中，LuCI 无法读取 PPE 统计 JSON" >&2; exit 1; }
 echo "PPE 硬件加速 IP 流量统计 / 监控 / 应用分类审计已注入"
+
+# 14b. sing-box 网页开关（luci-app-sing-box）
+#     官方 OpenWrt 25.12 源仅有 sing-box 内核包，无独立 LuCI 面板；
+#     这里内置轻量 LuCI 应用「服务 → sing-box 服务开关」，通过 UCI
+#     sing-box.main.enabled 与 rc init start/stop 控制独立 sing-box 服务。
+echo "sing-box 网页开关（luci-app-sing-box）已注入"
 
 # 15. HY3000 CPU 固定频率基准（MT7981 无 cpufreq，频率由 BL2/ARMPLL 设定）
 #     写入普通文件供采集器与 LuCI 展示；不改 DTS clock-frequency，避免影响 timer/NTP。

@@ -1,0 +1,17 @@
+{
+	"luci-app-sing-box": {
+		"description": "Grant access to sing-box UCI config and service control",
+		"read": {
+			"uci": [ "sing-box" ],
+			"ubus": {
+				"rc": [ "list" ]
+			}
+		},
+		"write": {
+			"uci": [ "sing-box" ],
+			"ubus": {
+				"rc": [ "init" ]
+			}
+		}
+	}
+}
