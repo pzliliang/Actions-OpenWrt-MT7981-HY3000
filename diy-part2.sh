@@ -427,6 +427,13 @@ for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traf
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
+# 保留配置刷机必须保住本地 root 密码：禁止注入清空 /etc/shadow 的 uci-defaults，
+# 并显式声明 /etc/shadow 为 sysupgrade 保留文件（不依赖上游 keep.d 列表）
+if ls files/etc/uci-defaults/*no-password* >/dev/null 2>&1; then
+  echo "ERROR: 禁止注入清空 root 密码的 uci-defaults" >&2; exit 1
+fi
+grep -qx '/etc/shadow' files/lib/upgrade/keep.d/hy3000-root-password \
+  || { echo "ERROR: 缺少 /etc/shadow 的 sysupgrade 保留声明" >&2; exit 1; }
 for f in usr/share/luci/menu.d/luci-app-ppe-traffic.json \
          usr/share/rpcd/acl.d/luci-app-ppe-traffic.json \
          usr/share/luci/menu.d/luci-app-hy3000-commands-alias.json \
