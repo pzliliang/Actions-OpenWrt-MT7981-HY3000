@@ -487,14 +487,14 @@ grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
 echo "MT7981 安全动态调频内核补丁已注入（650/975/1300 MHz，默认 ondemand，上限 1300 MHz）"
 
 # 16.5 MT7981 双频 WED 硬件卸载：
-#     OpenWrt 25.12 的 mt76 在 MT7981 wmac 上把 WED 转发 WCID 设为 0x3ff，
-#     导致 WED 挂载后仍无 BND 绑定；改用真实 station WCID，并用 band_idx
-#     区分 2.4G/5G 的 WDMA 队列，使两个频段都能建立硬件卸载路径。
-MT76P="package/kernel/mt76/patches/001-mt7981-wed-dual-band-wcid.patch"
+#     OpenWrt 25.12 官方 0107 补丁已用 band_idx 区分 2.4G/5G 的 WDMA 队列，
+#     但 MT7981 wmac 的 WED 转发 WCID 仍为 0x3ff，导致无 BND 绑定；
+#     追加 0108 补丁改用真实 station WCID，与官方 0107 顺序兼容。
+MT76P="package/kernel/mt76/patches/0108-mt7981-wed-wcid.patch"
 mkdir -p "$(dirname "$MT76P")"
-cp "$BASE/patches/mt76/001-mt7981-wed-dual-band-wcid.patch" "$MT76P"
+cp "$BASE/patches/mt76/0108-mt7981-wed-wcid.patch" "$MT76P"
 grep -q 'is_mt7915(&dev->mt76) || is_mt798x(&dev->mt76))' "$MT76P" \
-  || { echo "ERROR: mt76 WED 双频补丁缺失" >&2; exit 1; }
+  || { echo "ERROR: mt76 WED WCID 补丁缺失" >&2; exit 1; }
 mkdir -p files/etc
 grep -q '^options mt7915e wed_enable=Y$' files/etc/modules.conf 2>/dev/null \
   || echo 'options mt7915e wed_enable=Y' >> files/etc/modules.conf

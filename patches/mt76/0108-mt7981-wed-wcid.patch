@@ -1,11 +1,8 @@
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -1783,9 +1783,9 @@
- 	path->dev = ctx->dev;
- 	path->mtk_wdma.wdma_idx = wed->wdma_idx;
+@@ -1785,7 +1785,7 @@
  	path->mtk_wdma.bss = mvif->mt76.idx;
--	path->mtk_wdma.queue = phy != &dev->phy;
-+	path->mtk_wdma.queue = phy->mt76->band_idx;
+ 	path->mtk_wdma.queue = phy->mt76->band_idx;
  	if (test_bit(MT_WCID_FLAG_4ADDR, &msta->wcid.flags) ||
 -	    is_mt7915(&dev->mt76))
 +	    is_mt7915(&dev->mt76) || is_mt798x(&dev->mt76))
