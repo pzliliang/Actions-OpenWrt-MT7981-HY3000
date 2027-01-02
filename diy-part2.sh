@@ -416,10 +416,10 @@ for f in usr/bin/ppe-traffic \
 done
 for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traffic \
          usr/bin/hy3000-coremark etc/init.d/hy3000-coremark \
-         etc/uci-defaults/99-root-no-password \
          etc/uci-defaults/99-hy3000-share etc/uci-defaults/99-hy3000-txpower \
          usr/sbin/hy3000-access-control etc/init.d/hy3000-access-control \
-         etc/uci-defaults/99-hy3000-access-control; do
+         etc/uci-defaults/99-hy3000-access-control \
+         etc/hotplug.d/net/99-hy3000-rps; do
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
