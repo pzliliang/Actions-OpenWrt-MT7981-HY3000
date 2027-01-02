@@ -1,0 +1,30 @@
+config global
+	option anon_swap '0'
+	option anon_mount '0'
+	option auto_swap '1'
+	option auto_mount '1'
+	option delay_root '5'
+	option check_fs '0'
+
+config mount
+	option target '/overlay'
+	option uuid '3141b90c-ae4b-422e-a22e-37012bf05526'
+	option enabled '1'
+	option fstype 'ext4'
+	option options 'rw,noatime'
+	option enabled_fsck '0'
+
+config mount
+	option target '/rom'
+	option uuid '4d26ff86-574bd985-c77f155c-2d4a3141'
+	option enabled '0'
+
+config mount
+	option target '/mnt/mmcblk0p7'
+	option uuid '02c986cb-dfde-43e4-8d64-864d16a02c31'
+	option enabled '1'
+
+config mount
+	option target '/mnt/mmcblk0p8'
+	option uuid '3141b90c-ae4b-422e-a22e-37012bf05526'
+	option enabled '0'
