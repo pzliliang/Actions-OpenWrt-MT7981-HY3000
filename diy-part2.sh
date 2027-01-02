@@ -533,7 +533,7 @@ for dev in cmcc_rax3000m qihoo_360t7 cetron_ct3003; do
     echo "ERROR: 本 fork 仅保留 HY3000，不应选中 ${dev}" >&2; exit 1
   fi
 done
-echo "Vantage 1.5.1 / 磁盘管理 / eMMC 工具 / Samba / 时间管控 / CoreMark / 单设备选包校验通过"
+echo "Vantage 1.5.3 / 磁盘管理 / eMMC 工具 / Samba / 时间管控 / CoreMark / 单设备选包校验通过"
 
 # 17. 刷新注入的 LuCI 静态资源 mtime：OpenWrt 构建的 SOURCE_DATE_EPOCH 会让不同版本固件的
 #     JS 文件 Last-Modified/ETag 完全一致，导致浏览器缓存旧版 zones.js / status.js，

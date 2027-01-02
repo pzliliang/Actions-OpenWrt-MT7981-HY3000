@@ -34,9 +34,9 @@ rm -rf package/luci-app-route-tool/.git
 [ -f package/luci-app-route-tool/Makefile ] || { echo "ERROR: route-tool Makefile 缺失" >&2; exit 1; }
 echo "route-tool: $(grep -m1 '^PKG_VERSION:=' package/luci-app-route-tool/Makefile || echo unknown)"
 
-# 2. 引入 Vantage 1.5.1 主题 + 仪表盘（LuCI 官方源没有这两个包，单独拉源码）
+# 2. 引入 Vantage 1.5.3 主题 + 仪表盘（LuCI 官方源没有这两个包，单独拉源码）
 rm -rf /tmp/vantage-src
-git clone --depth 1 --branch v1.5.1 https://github.com/anothaDev/luci-theme-vantage.git /tmp/vantage-src \
+git clone --depth 1 --branch v1.5.3 https://github.com/anothaDev/luci-theme-vantage.git /tmp/vantage-src \
   || git clone --depth 1 https://github.com/anothaDev/luci-theme-vantage.git /tmp/vantage-src
 rm -rf package/luci-theme-vantage package/luci-app-vantage
 [ -d /tmp/vantage-src/luci-theme-vantage ] || { echo "ERROR: Vantage 主题目录缺失" >&2; exit 1; }

@@ -50,6 +50,12 @@ def patch_backend(s):
 CPU_TXT_RE = re.compile(
     r"txt\(el\.cpuTemp,\s*temps\.length\s*\?\s*_\('Temperature %s'\)\.format\(fmt\.celsius\(temps\[0\]\.celsius\)\)\s*:\s*''\);"
 )
+# Vantage >= 1.5.3 改用 insight.cpuTemp(temps) 选择主温度，并先设置 hidden
+CPU_TXT_V153_RE = re.compile(
+    r"var temps\s*=\s*this\.st\.temps\s*\|\|\s*\[\],\s*temp\s*=\s*insight\.cpuTemp\(temps\);\s*"
+    r"el\.cpuTemp\.hidden\s*=\s*!temp;\s*"
+    r"txt\(el\.cpuTemp,\s*temp\s*\?\s*_\('Temperature %s'\)\.format\(fmt\.celsius\(temp\.celsius\)\)\s*:\s*''\);"
+)
 CPU_TITLE_RE = re.compile(r"setTitle\(el\.cpuTemp,.*?\.join\('\\n'\)\);", re.S)
 AIRTIME_RE = re.compile(
     r"r\.airtime\s*!=\s*null\s*\?\s*kv\(_\('Airtime'\),\s*E\('span',\s*\{\s*'class':\s*'vt-tn'\s*\},\s*\[\s*fmt\.pct\(r\.airtime\)\s*\]\)\)\s*:\s*''"
@@ -65,11 +71,11 @@ def patch_overview(s):
         ".map(function(t){return (t.name==='cpu-thermal'?'CPU \\u6e29\\u5ea6':t.name)+' '+fmt.celsius(t.celsius);});"
     )
     if '_cpuTemps' not in s:
-        m = CPU_TXT_RE.search(s)
+        m = CPU_TXT_V153_RE.search(s) or CPU_TXT_RE.search(s)
         if not m:
             raise AssertionError('Vantage overview.js cpuTemp anchor not found')
         indent = re.match(r'[ \t]*', s[s.rfind('\n', 0, m.start()) + 1:m.start()]).group(0)
-        repl = cpu_expr + indent + "txt(el.cpuTemp,_cpuTemps.join(' \\u00b7 '));"
+        repl = cpu_expr + "\n" + indent + "el.cpuTemp.hidden=!_cpuTemps.length;\n" + indent + "txt(el.cpuTemp,_cpuTemps.join(' \\u00b7 '));"
         s = s[:m.start()] + repl + s[m.end():]
         s = CPU_TITLE_RE.sub(lambda _: "setTitle(el.cpuTemp,_cpuTemps.join('\\n'));", s, count=1)
     # 无线卡片 vt-stats：在「空口时间」后追加对应频段 Wi-Fi 芯片温度

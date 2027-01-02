@@ -165,7 +165,7 @@ jobs:
           grep -q "^CONFIG_PACKAGE_${p}=y" .config \
             || { echo "::error::${p} 未被解析，检查 .config 与 feeds"; exit 1; }
         done
-        echo "✅ Vantage 1.5.1 / Mini Disk Manager / Partexp / eMMC 工具 / Samba / 时间管控 / CoreMark / wireless-regdb 已选中"
+        echo "✅ Vantage 1.5.3 / Mini Disk Manager / Partexp / eMMC 工具 / Samba / 时间管控 / CoreMark / wireless-regdb 已选中"
         REGDB_P=package/firmware/wireless-regdb/patches/001-hy3000-cn-txpower-unlock.patch
         grep -q '(2400 - 2483.5 @ 40), (25)' "$REGDB_P" \
           || { echo "::error::wireless-regdb CN 2.4G 功率解限补丁未应用"; exit 1; }
@@ -322,7 +322,7 @@ jobs:
           echo "    实机 A/B 已证原厂 EEPROM 目标功率上限充足，无需修改 /dev/mmcblk0p3。"
           echo "    合规提醒：中国大陆 2.4G EIRP ≤20 dBm、5.15–5.35 GHz ≤23 dBm（仅限室内）；"
           echo "    更合规的 5G 增强是把信道切到 5.8G ch149–165（regdb 已允许 33 dBm EIRP）。超限发射请自行评估责任。"
-          echo "  - 沿用：默认 LAN / failsafe 192.168.10.1、CPU 温度/频率与架构 MT7981 显示、Vantage 1.5.1、"
+          echo "  - 沿用：默认 LAN / failsafe 192.168.10.1、CPU 温度/频率与架构 MT7981 显示、Vantage 1.5.3、"
           echo "    PassWall2（sing-box）、EasyTier v2.7.2、Samba4 局域网共享、时间管控、CoreMark 跑分"
           echo
           echo "固件：仅发布 *philips_hy3000*squashfs-sysupgrade.bin（eMMC sysupgrade-tar），其他机型已剔除。"
