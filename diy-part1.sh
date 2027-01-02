@@ -15,31 +15,13 @@ echo 'src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.gi
 # 1b. EasyTier 官方 LuCI 与核心包（版本在 diy-part2.sh 锁定到 v2.7.2）
 echo 'src-git easytier https://github.com/EasyTier/luci-app-easytier.git;main' >>feeds.conf.default
 
-# 1c. 磁盘管理（lisaac/luci-app-diskman v0.2.11）/ eMMC 分区助手 / 客户端上网时间管控
-# securecrt/luci-access-control v0.4.5
+# 1c. 磁盘管理：4IceG Mini Disk Manager（LS 版界面）+ sirpdboy Partexp 一键扩容/挂载
+#     两者均为标准 feeds 子目录布局，25.12 原生 apk / ucode 兼容；
+#     parted 直接使用官方 packages feed，不再由 diskman 自带 Makefile 覆盖。
+echo 'src-git mini_diskmanager https://github.com/4IceG/luci-app-mini-diskmanager.git;main' >>feeds.conf.default
+echo 'src-git partexp https://github.com/kiddin9/luci-app-partexp.git;main' >>feeds.conf.default
+# eMMC 分区助手 / 客户端上网时间管控 securecrt/luci-access-control v0.4.5
 echo 'src-git access_control https://github.com/securecrt/luci-access-control.git;v0.4.5' >>feeds.conf.default
-# lisaac/luci-app-diskman 不是标准 OpenWrt feed 根布局，直接检出 tag 并拷入 package/
-rm -rf /tmp/diskman-src package/luci-app-diskman package/parted
-git clone --depth 1 --branch v0.2.11 https://github.com/lisaac/luci-app-diskman.git /tmp/diskman-src \
-  || git clone --depth 1 https://github.com/lisaac/luci-app-diskman.git /tmp/diskman-src
-[ -f /tmp/diskman-src/applications/luci-app-diskman/Makefile ] \
-  || { echo "ERROR: luci-app-diskman 源码 Makefile 缺失" >&2; exit 1; }
-[ -f /tmp/diskman-src/Parted.Makefile ] \
-  || { echo "ERROR: luci-app-diskman Parted.Makefile 缺失" >&2; exit 1; }
-mkdir -p package/luci-app-diskman package/parted
-cp -rf /tmp/diskman-src/applications/luci-app-diskman/. package/luci-app-diskman/
-cp /tmp/diskman-src/Parted.Makefile package/parted/Makefile
-rm -rf package/luci-app-diskman/.git
-# OpenWrt 25.12 使用 apk 打包，版本号不得带 'v' 前缀或字母型 PKG_RELEASE（v0.2.11-rbeta 会报
-# "package version is invalid"）；规范化为 0.2.11-r1，同时保留 git tag v0.2.11 作为源码版本。
-sed -i \
-  -e 's/^PKG_VERSION:=v0\.2\.11$/PKG_VERSION:=0.2.11/' \
-  -e 's/^PKG_RELEASE:=beta$/PKG_RELEASE:=1/' \
-  -e 's|^PKG_SOURCE_VERSION:=\$(PKG_VERSION)$|PKG_SOURCE_VERSION:=v0.2.11|' \
-  package/luci-app-diskman/Makefile
-grep -q '^PKG_VERSION:=0.2.11$' package/luci-app-diskman/Makefile \
-  || { echo "ERROR: luci-app-diskman 版本号规范化失败" >&2; exit 1; }
-echo "luci-app-diskman: $(grep -m1 '^PKG_VERSION:=' package/luci-app-diskman/Makefile) $(grep -m1 '^PKG_RELEASE:=' package/luci-app-diskman/Makefile) $(grep -m1 '^PKG_SOURCE_VERSION:=' package/luci-app-diskman/Makefile)"
 
 # 1d. route-tool 是单包仓库（Makefile 在根目录），scripts/feeds 索引器无法解析根 Makefile，
 #     因此直接检出 tag v0.3.33-1 并拷入 package/，由 make defconfig 正常识别。

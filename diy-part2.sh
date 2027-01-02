@@ -512,7 +512,8 @@ echo "MT7981 双频 WED 硬件卸载补丁与默认开启配置已注入"
 
 # 17. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
 for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \
-           CONFIG_PACKAGE_luci-app-diskman CONFIG_PACKAGE_luci-compat \
+           CONFIG_PACKAGE_luci-app-mini-diskmanager CONFIG_PACKAGE_luci-app-partexp \
+           CONFIG_PACKAGE_luci-compat \
            CONFIG_PACKAGE_luci-app-route-tool \
            CONFIG_PACKAGE_luci-app-samba4 CONFIG_PACKAGE_samba4-server \
            CONFIG_PACKAGE_luci-app-access-control CONFIG_PACKAGE_coremark \

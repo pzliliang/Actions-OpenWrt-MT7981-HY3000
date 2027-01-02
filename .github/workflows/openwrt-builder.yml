@@ -159,12 +159,13 @@ jobs:
           || { echo "::error::状态页架构 MT7981 补丁未应用"; exit 1; }
         echo "✅ LuCI 状态页 CPU 温度 / 频率与架构 MT7981 已应用"
         echo "==== 本轮新增功能选包检查 ===="
-        for p in luci-app-vantage luci-theme-vantage luci-app-diskman luci-compat luci-app-route-tool \
+        for p in luci-app-vantage luci-theme-vantage luci-app-mini-diskmanager luci-app-partexp \
+                 luci-compat luci-app-route-tool \
                  luci-app-samba4 samba4-server luci-app-access-control coremark wireless-regdb; do
           grep -q "^CONFIG_PACKAGE_${p}=y" .config \
             || { echo "::error::${p} 未被解析，检查 .config 与 feeds"; exit 1; }
         done
-        echo "✅ Vantage 1.5.1 / luci-app-diskman / eMMC 工具 / Samba / 时间管控 / CoreMark / wireless-regdb 已选中"
+        echo "✅ Vantage 1.5.1 / Mini Disk Manager / Partexp / eMMC 工具 / Samba / 时间管控 / CoreMark / wireless-regdb 已选中"
         REGDB_P=package/firmware/wireless-regdb/patches/001-hy3000-cn-txpower-unlock.patch
         grep -q '(2400 - 2483.5 @ 40), (25)' "$REGDB_P" \
           || { echo "::error::wireless-regdb CN 2.4G 功率解限补丁未应用"; exit 1; }
@@ -315,7 +316,7 @@ jobs:
           echo "    兼容旧地址 /admin/services/commands 别名跳转到「系统 → 自定义命令」，见「状态 → CPU 跑分与硬件状态」。"
           echo "  - Full Cone NAT（SONiC）补齐真正独立的 IPv4 / IPv6 开关（fw4 全局 fullcone/fullcone6 + wan 区 fullcone/fullcone6/masq6）"
           echo "  - 刷新注入 LuCI 静态 JS 的 mtime，避免浏览器沿用旧缓存导致 Full Cone 选项不显示 / PPE 页面报旧错"
-          echo "  - 磁盘管理替换为 luci-app-diskman（移除 mini-diskmanager），保留 eMMC 分区助手（route-tool）"
+          echo "  - 磁盘管理改为 luci-app-mini-diskmanager，新增 luci-app-partexp 一键扩容/挂载（移除旧 diskman），保留 eMMC 分区助手（route-tool）"
           echo "  - 2.4G / 5G 功率解限：覆盖 wireless-regdb CN 规则（2.4G 20→25 dBm、5G 5.2G 23→27 dBm），"
           echo "    UCI txpower 同步提到 25 / 27（保留配置升级亦生效）。"
           echo "    实机 A/B 已证原厂 EEPROM 目标功率上限充足，无需修改 /dev/mmcblk0p3。"
