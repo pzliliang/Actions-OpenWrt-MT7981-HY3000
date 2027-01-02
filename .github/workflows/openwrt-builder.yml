@@ -182,6 +182,12 @@ jobs:
         grep -q 'uci -q add luci command' files/etc/uci-defaults/99-hy3000-share \
           || { echo "::error::CoreMark 命令未写入 /etc/config/luci"; exit 1; }
         echo "✅ Full Cone IPv4/IPv6 独立开关 / PPE 页面 / 命令页别名与 CoreMark 预置已应用"
+        grep -q 'is_mt7915(&dev->mt76) || is_mt798x(&dev->mt76))' \
+          package/kernel/mt76/patches/001-mt7981-wed-dual-band-wcid.patch \
+          || { echo "::error::MT7981 双频 WED 驱动补丁缺失"; exit 1; }
+        grep -q '^options mt7915e wed_enable=Y$' files/etc/modules.conf \
+          || { echo "::error::mt7915e WED 默认开启配置缺失"; exit 1; }
+        echo "✅ MT7981 双频 WED 硬件卸载补丁与默认开启配置已应用"
         grep -q '^CONFIG_TARGET_PREINIT_IP="192.168.10.1"' .config \
           || { echo "::error::failsafe 默认地址不是 192.168.10.1"; exit 1; }
         grep -q '192.168.10.1' package/base-files/files/bin/config_generate \

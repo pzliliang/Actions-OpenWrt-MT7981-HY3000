@@ -486,6 +486,20 @@ grep -q '^CONFIG_MT7981_CPUFREQ=y' "$KCFG" \
   || { echo "ERROR: CONFIG_MT7981_CPUFREQ 未写入 $KCFG" >&2; exit 1; }
 echo "MT7981 安全动态调频内核补丁已注入（650/975/1300 MHz，默认 ondemand，上限 1300 MHz）"
 
+# 16.5 MT7981 双频 WED 硬件卸载：
+#     OpenWrt 25.12 的 mt76 在 MT7981 wmac 上把 WED 转发 WCID 设为 0x3ff，
+#     导致 WED 挂载后仍无 BND 绑定；改用真实 station WCID，并用 band_idx
+#     区分 2.4G/5G 的 WDMA 队列，使两个频段都能建立硬件卸载路径。
+MT76P="package/kernel/mt76/patches/001-mt7981-wed-dual-band-wcid.patch"
+mkdir -p "$(dirname "$MT76P")"
+cp "$BASE/patches/mt76/001-mt7981-wed-dual-band-wcid.patch" "$MT76P"
+grep -q 'is_mt7915(&dev->mt76) || is_mt798x(&dev->mt76))' "$MT76P" \
+  || { echo "ERROR: mt76 WED 双频补丁缺失" >&2; exit 1; }
+mkdir -p files/etc
+grep -q '^options mt7915e wed_enable=Y$' files/etc/modules.conf 2>/dev/null \
+  || echo 'options mt7915e wed_enable=Y' >> files/etc/modules.conf
+echo "MT7981 双频 WED 硬件卸载补丁与默认开启配置已注入"
+
 # 17. 本轮新增功能关键符号校验（缺失则硬失败，避免编出缺插件的固件）
 for opt in CONFIG_PACKAGE_luci-app-vantage CONFIG_PACKAGE_luci-theme-vantage \
            CONFIG_PACKAGE_luci-app-diskman CONFIG_PACKAGE_luci-compat \
