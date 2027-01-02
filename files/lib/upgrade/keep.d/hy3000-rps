@@ -1,1 +1,2 @@
 /etc/hotplug.d/net/99-hy3000-rps
+/etc/init.d/hy3000-rps

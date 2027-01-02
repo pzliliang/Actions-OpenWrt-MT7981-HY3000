@@ -1,0 +1,4 @@
+#!/bin/sh
+/etc/init.d/hy3000-rps enable
+/etc/init.d/hy3000-rps start
+exit 0

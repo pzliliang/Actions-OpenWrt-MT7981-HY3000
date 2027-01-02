@@ -422,7 +422,8 @@ for f in usr/bin/ppe-traffic etc/init.d/ppe-traffic etc/uci-defaults/99-ppe-traf
          etc/uci-defaults/99-hy3000-share etc/uci-defaults/99-hy3000-txpower \
          usr/sbin/hy3000-access-control etc/init.d/hy3000-access-control \
          etc/uci-defaults/99-hy3000-access-control \
-         etc/hotplug.d/net/99-hy3000-rps; do
+         etc/hotplug.d/net/99-hy3000-rps etc/init.d/hy3000-rps \
+         etc/uci-defaults/99-hy3000-rps; do
   [ -f "files/$f" ] || { echo "ERROR: 缺少 files/$f" >&2; exit 1; }
   chmod 755 "files/$f"
 done
